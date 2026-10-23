@@ -101,7 +101,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="text-2xl font-black text-white mt-1">
               {participants.length}
             </div>
-            <span className="text-[10px] text-stone-500">10 family clusters</span>
+            <span className="text-[10px] text-stone-500">11 family groups</span>
           </div>
 
           <div className="bg-stone-800/60 p-3.5 rounded-2xl border border-stone-700/60">

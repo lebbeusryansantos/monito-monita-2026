@@ -2,13 +2,14 @@ export type FamilyGroupId =
   | 'mandaluyong'
   | 'laguna'
   | 'condo'
-  | 'bagong-kasal'
+  | 'aquino-villanueva'
   | 'paranaque'
-  | 'garcia'
+  | 'macalinao-garcia'
   | 'cainta'
   | 'bacol'
-  | 'egot'
-  | 'three-musketeers';
+  | 'egot-villanueva'
+  | 'nueve-house'
+  | 'cuevas-villanueva';
 
 export interface FamilyGroup {
   id: FamilyGroupId;

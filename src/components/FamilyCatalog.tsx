@@ -80,7 +80,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             Family Wishlist Catalog
           </h1>
           <p className="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
-            Browse approved gift requests across all 10 family clusters. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
+            Browse approved gift requests across all {groups.length} family groups. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-4 text-xs font-medium text-emerald-200">
             <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">

@@ -161,28 +161,28 @@ export const PinLogin: React.FC<PinLoginProps> = ({
               className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
             >
               <strong className="block text-stone-900">Mateo (Approved)</strong>
-              <span className="text-[10px] text-stone-500">Metro Manila • ₱982</span>
+              <span className="text-[10px] text-stone-500">Mandaluyong • ₱982</span>
             </button>
             <button
               onClick={() => quickLoginAs('p-lucas')}
               className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
             >
               <strong className="block text-stone-900">Lucas (Pending Edit)</strong>
-              <span className="text-[10px] text-stone-500">Rizal • Version continuity</span>
+              <span className="text-[10px] text-stone-500">Laguna • Version continuity</span>
             </button>
             <button
               onClick={() => quickLoginAs('p-teresa')}
               className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
             >
               <strong className="block text-stone-900">Teresa (Rejected)</strong>
-              <span className="text-[10px] text-stone-500">Central • Needs fix</span>
+              <span className="text-[10px] text-stone-500">Nueve House • Needs fix</span>
             </button>
             <button
-              onClick={() => quickLoginAs('p-andres')}
+              onClick={() => quickLoginAs('p-lorenz')}
               className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
             >
-              <strong className="block text-stone-900">Andres (Cash ₱500)</strong>
-              <span className="text-[10px] text-stone-500">Cavite • ₱0 excess</span>
+              <strong className="block text-stone-900">Lorenz (Approved)</strong>
+              <span className="text-[10px] text-stone-500">Cuevas-Villanueva • ₱680</span>
             </button>
           </div>
         </div>
