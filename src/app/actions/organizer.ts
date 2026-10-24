@@ -62,24 +62,52 @@ export interface SaveOrganizerNoteInput {
 /**
  * Server Action: Authenticates an organizer with the server-side passphrase.
  * On success, issues a cryptographically signed, expiring HTTP-only session cookie.
+ * Provides clear diagnostic feedback if server environment configuration is missing,
+ * without exposing secret values or compromising security.
  */
 export async function loginOrganizerAction(
   passphrase: string
-): Promise<{ success: true } | { success: false; message: string }> {
-  if (!passphrase || typeof passphrase !== 'string') {
-    return { success: false, message: 'Organizer passphrase is required.' };
+): Promise<
+  | { success: true }
+  | {
+      success: false;
+      code: 'EMPTY_PASSPHRASE' | 'UNCONFIGURED' | 'INVALID_PASSPHRASE' | 'UNCONFIGURED_SECRET';
+      message: string;
+    }
+> {
+  if (!passphrase || typeof passphrase !== 'string' || !passphrase.trim()) {
+    return {
+      success: false,
+      code: 'EMPTY_PASSPHRASE',
+      message: 'Organizer passphrase is required.',
+    };
   }
 
-  const isValid = verifyOrganizerPassphrase(passphrase);
-  if (!isValid) {
-    return { success: false, message: 'Invalid organizer passphrase.' };
+  const authCheck = verifyOrganizerPassphrase(passphrase);
+  if (!authCheck.isConfigured) {
+    return {
+      success: false,
+      code: 'UNCONFIGURED',
+      message:
+        'The organizer passphrase is not configured in the server environment. If you recently saved environment variables in Vercel, please trigger a Redeploy in your Vercel dashboard so the deployment can load them.',
+    };
+  }
+
+  if (!authCheck.isValid) {
+    return {
+      success: false,
+      code: 'INVALID_PASSPHRASE',
+      message: 'Incorrect organizer passphrase. Please check your passphrase and try again.',
+    };
   }
 
   const token = createOrganizerSessionToken();
   if (!token) {
     return {
       success: false,
-      message: 'Server session signing is not configured. Please contact administrator.',
+      code: 'UNCONFIGURED_SECRET',
+      message:
+        'The organizer session signing secret is not configured on the server. Please ensure ORGANIZER_SESSION_SECRET is set in Vercel and redeploy.',
     };
   }
 

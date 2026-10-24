@@ -97,12 +97,49 @@ interface SanitizedWishlistPayload {
 }
 
 /**
+ * Normalizes optional text fields.
+ * If the user inputs "N/A" (or common variations such as "n/a", "NA", "None", "-"),
+ * it is accepted without validation error and normalized to null.
+ * Non-empty user content is preserved.
+ */
+function normalizeOptionalText(value: string | undefined | null): string | null {
+  if (!value || typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const lower = trimmed.toLowerCase();
+  const naValues = new Set([
+    'n/a',
+    'na',
+    'n / a',
+    'n.a.',
+    'none',
+    'wala',
+    '-',
+    '--',
+    'nil',
+    'not applicable',
+  ]);
+
+  if (naValues.has(lower)) {
+    return null;
+  }
+
+  return trimmed;
+}
+
+/**
  * Server-side validation and field allowlisting.
  *
  * Security & Integrity guarantees:
  * - Re-validates every field regardless of client-side validation.
  * - Strips any unauthorized fields (organizer_note, status, total_cost, excess, fulfillment).
  * - Enforces roster ID membership, string lengths, numeric ranges, and URL formats.
+ * - Accepts and normalizes "N/A" for optional fields to null.
  *
  * Note on Identity Boundary:
  * Validating the participant ID against the official roster proves that the ID is valid
@@ -159,35 +196,38 @@ function validateAndSanitize(
     return { isValid: false, error: 'Quantity cannot exceed 100 units.' };
   }
 
-  // 6. Optional Text Field Lengths
-  const specifications = input.specifications?.trim();
-  if (specifications && specifications.length > 500) {
+  // 6. Optional Text Field Lengths & N/A Normalization
+  const rawSpecifications = input.specifications?.trim();
+  if (rawSpecifications && rawSpecifications.length > 500) {
     return { isValid: false, error: 'Specifications must be 500 characters or less.' };
   }
+  const specifications = normalizeOptionalText(rawSpecifications);
 
-  const procurementSource = input.procurementSource?.trim();
-  if (procurementSource && procurementSource.length > 500) {
+  const rawProcurementSource = input.procurementSource?.trim();
+  if (rawProcurementSource && rawProcurementSource.length > 500) {
     return { isValid: false, error: 'Procurement source must be 500 characters or less.' };
   }
+  const procurementSource = normalizeOptionalText(rawProcurementSource);
 
-  const notes = input.notes?.trim();
-  if (notes && notes.length > 1000) {
+  const rawNotes = input.notes?.trim();
+  if (rawNotes && rawNotes.length > 1000) {
     return { isValid: false, error: 'Additional notes must be 1000 characters or less.' };
   }
+  const notes = normalizeOptionalText(rawNotes);
 
-  // 7. Image URL Validation
+  // 7. Image URL Validation (Optional / Clean legacy data)
   let validatedImageUrl: string | undefined = undefined;
-  if (input.imageUrl && input.imageUrl.trim()) {
-    const trimmedUrl = input.imageUrl.trim();
-    if (trimmedUrl.length > 1000) {
+  const rawImageUrl = normalizeOptionalText(input.imageUrl);
+  if (rawImageUrl) {
+    if (rawImageUrl.length > 1000) {
       return { isValid: false, error: 'Image URL must be 1000 characters or less.' };
     }
     try {
-      const parsed = new URL(trimmedUrl);
+      const parsed = new URL(rawImageUrl);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         return { isValid: false, error: 'Image URL must use http or https protocol.' };
       }
-      validatedImageUrl = trimmedUrl;
+      validatedImageUrl = rawImageUrl;
     } catch {
       return { isValid: false, error: 'Visual reference image must be a valid web URL (e.g. https://...).' };
     }

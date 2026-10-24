@@ -50,7 +50,6 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const [procurementSource, setProcurementSource] = useState<string>(
     existing?.procurementSource ?? ''
   );
-  const [imageUrl, setImageUrl] = useState<string>(existing?.imageUrl ?? '');
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
 
   // UI state
@@ -59,9 +58,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const [validationErrors, setValidationErrors] = useState<{ [key: string]: string }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pendingOverwrite, setPendingOverwrite] = useState<ExistingWishlistSummary | null>(null);
-  const [statusFeedback, setStatusFeedback] = useState<{
-    type: 'database' | 'mock';
+  const [confirmedSuccess, setConfirmedSuccess] = useState<{
+    item: WishlistItem;
     message: string;
+    isMockFallback?: boolean;
   } | null>(null);
 
   // Calculations per README formula:
@@ -116,7 +116,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     isSurprise,
     specifications: specifications.trim() || undefined,
     procurementSource: procurementSource.trim() || undefined,
-    imageUrl: imageUrl.trim() || undefined,
+    imageUrl: existing?.imageUrl || undefined,
     notes: notes.trim() || undefined,
     agreedToRules,
     confirmOverwrite,
@@ -125,10 +125,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return; // Prevent duplicate concurrent submissions
     if (!validateForm()) return;
 
     setServerError(null);
-    setStatusFeedback(null);
+    setConfirmedSuccess(null);
     setIsSubmitting(true);
 
     try {
@@ -156,18 +157,21 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             isSurprise,
             specifications: specifications.trim() || undefined,
             procurementSource: procurementSource.trim() || undefined,
-            imageUrl: imageUrl.trim() || undefined,
+            imageUrl: existing?.imageUrl || undefined,
             notes: notes.trim() || undefined,
             status: 'approved',
             submittedAt: new Date().toISOString(),
           };
           onSaveWishlist(fallbackItem);
-          setStatusFeedback({
-            type: 'mock',
+          setConfirmedSuccess({
+            item: fallbackItem,
             message:
               'Temporary In-Memory Preview: Your submission has been updated in this browser tab\'s local component state. Because Supabase database credentials are not configured in this environment, this entry will disappear if you refresh the page.',
+            isMockFallback: true,
           });
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          // Reset rules agreement after confirmed save
+          setAgreedToRules(false);
+          setValidationErrors({});
           setIsSubmitting(false);
           return;
         }
@@ -180,11 +184,20 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       // Success confirmed by Supabase database write
       onSaveWishlist(result.item);
-      setStatusFeedback({
-        type: 'database',
+      setConfirmedSuccess({
+        item: result.item,
         message: result.message,
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      // Synchronize form values with confirmed saved item and reset agreement
+      setGiftName(result.item.giftName);
+      setUnitPrice(result.item.unitPrice.toString());
+      setQuantity(result.item.quantity);
+      setIsSurprise(result.item.isSurprise);
+      setSpecifications(result.item.specifications ?? '');
+      setProcurementSource(result.item.procurementSource ?? '');
+      setNotes(result.item.notes ?? '');
+      setAgreedToRules(false);
+      setValidationErrors({});
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
       setServerError(msg);
@@ -223,11 +236,20 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       // Overwrite confirmed and successfully written
       onSaveWishlist(result.item);
       setPendingOverwrite(null);
-      setStatusFeedback({
-        type: 'database',
+      setConfirmedSuccess({
+        item: result.item,
         message: result.message,
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      // Synchronize form values with confirmed saved item and reset agreement
+      setGiftName(result.item.giftName);
+      setUnitPrice(result.item.unitPrice.toString());
+      setQuantity(result.item.quantity);
+      setIsSurprise(result.item.isSurprise);
+      setSpecifications(result.item.specifications ?? '');
+      setProcurementSource(result.item.procurementSource ?? '');
+      setNotes(result.item.notes ?? '');
+      setAgreedToRules(false);
+      setValidationErrors({});
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update wishlist.';
       setServerError(msg);
@@ -297,34 +319,6 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         </div>
       )}
 
-      {/* Success Feedback Banner after confirmed write */}
-      {statusFeedback && (
-        <div
-          className={`rounded-2xl p-4 text-xs flex items-start gap-3 animate-in fade-in ${
-            statusFeedback.type === 'database'
-              ? 'bg-emerald-50 border border-emerald-300 text-emerald-900'
-              : 'bg-amber-50 border border-amber-300 text-amber-900'
-          }`}
-        >
-          {statusFeedback.type === 'database' ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-          ) : (
-            <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          )}
-          <div className="space-y-1">
-            <span
-              className={`font-bold block ${
-                statusFeedback.type === 'database' ? 'text-emerald-950' : 'text-amber-950'
-              }`}
-            >
-              {statusFeedback.type === 'database'
-                ? 'Wishlist Saved to Database! 🎄'
-                : 'Local Session Saved (Database Unconfigured)'}
-            </span>
-            <p className="leading-relaxed">{statusFeedback.message}</p>
-          </div>
-        </div>
-      )}
 
       {/* Main Wishlist Form */}
       <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-6 sm:p-8 border border-[#e5ded3] shadow-md space-y-6">
@@ -507,78 +501,64 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
         {/* Specifications */}
         <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-            Technical Specifications (Color, Size, Dimensions, Material)
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Technical Specifications <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+            </label>
+            <span className="text-[10px] text-stone-400">Color, Size, Dimensions, Material</span>
+          </div>
           <input
             type="text"
             value={specifications}
             maxLength={500}
             onChange={(e) => setSpecifications(e.target.value)}
-            placeholder="e.g. Color: Navy Blue, Size: XL, 100% Cotton"
+            placeholder="e.g. Color: Navy Blue, Size: XL, 100% Cotton (or enter N/A)"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
           />
-          <span className="text-[11px] text-stone-400 block">
-            Be precise. If you receive the wrong size/color because you failed to specify it, that is on you!
+          <span className="text-[11px] text-stone-500 block">
+            Be precise if you have specific preferences. <strong>If you have no details to provide, enter N/A.</strong>
           </span>
         </div>
 
         {/* Store / Link */}
         <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-            Procurement Source (Online Link or Physical Store)
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Procurement Source <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+            </label>
+            <span className="text-[10px] text-stone-400">Online Link or Physical Store</span>
+          </div>
           <input
             type="text"
             value={procurementSource}
             maxLength={500}
             onChange={(e) => setProcurementSource(e.target.value)}
-            placeholder="e.g. https://shopee.ph/... or SM Megamall / Watsons"
+            placeholder="e.g. Shopee, Lazada, TikTok Shop, SM Megamall (or enter N/A)"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
           />
-        </div>
-
-        {/* Product Photo URL */}
-        <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-            Visual Reference Image (URL)
-          </label>
-          <input
-            type="url"
-            value={imageUrl}
-            maxLength={1000}
-            onChange={(e) => setImageUrl(e.target.value)}
-            placeholder="Paste direct image link (e.g. https://...)"
-            className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
-          />
-          {imageUrl && (
-            <div className="mt-2 w-32 h-32 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
-              <img
-                src={imageUrl}
-                alt="Preview"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?auto=format&fit=crop&w=600&q=80';
-                }}
-              />
-            </div>
-          )}
+          <span className="text-[11px] text-stone-500 block">
+            Where can your Secret Santa find this item? <strong>If you have no details to provide, enter N/A.</strong>
+          </span>
         </div>
 
         {/* Notes */}
         <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-            Additional Notes for Buyer
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Additional Notes for Buyer <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+            </label>
+          </div>
           <textarea
             rows={3}
             value={notes}
             maxLength={1000}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="e.g. Any color except yellow is fine, please don't wrap in plastic, etc."
+            placeholder="e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (or enter N/A)"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
           />
+          <span className="text-[11px] text-stone-500 block">
+            Any other instructions or alternatives. <strong>If you have no details to provide, enter N/A.</strong>
+          </span>
         </div>
 
         {/* Family Agreement Card */}
@@ -736,6 +716,79 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 ) : (
                   <span>Yes, Replace My Wishlist</span>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IN-VIEWPORT SUCCESS CONFIRMATION MODAL */}
+      {confirmedSuccess && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="success-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs animate-in fade-in"
+        >
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-emerald-200 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start justify-between">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 flex items-center justify-center text-emerald-700">
+                <CheckCircle2 className="w-7 h-7" />
+              </div>
+              <button
+                onClick={() => setConfirmedSuccess(null)}
+                className="text-stone-400 hover:text-stone-600 p-1.5 rounded-xl hover:bg-stone-100 transition-colors cursor-pointer"
+                aria-label="Close confirmation dialog"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              <h3 id="success-dialog-title" className="text-xl font-black text-stone-900">
+                {confirmedSuccess.isMockFallback
+                  ? 'Wishlist Updated (Local Session) 🎄'
+                  : 'Wishlist Saved to Catalog! 🎄'}
+              </h3>
+              <p className="text-xs text-stone-600 leading-relaxed">
+                {confirmedSuccess.message}
+              </p>
+            </div>
+
+            <div className="bg-[#FAF7F2] rounded-2xl p-4 border border-[#E7E0D5] space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-stone-900">
+                <span className="truncate pr-2">🎁 {confirmedSuccess.item.giftName}</span>
+                <span className="font-mono text-emerald-800 shrink-0">
+                  ₱{confirmedSuccess.item.totalCost.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-stone-500">
+                <span>Quantity: {confirmedSuccess.item.quantity}</span>
+                {confirmedSuccess.item.excess > 0 ? (
+                  <span className="text-amber-700 font-semibold">
+                    Excess to shoulder: ₱{confirmedSuccess.item.excess.toLocaleString()}
+                  </span>
+                ) : (
+                  <span className="text-emerald-700 font-medium">Within ₱500 budget</span>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmedSuccess(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-bold text-xs hover:bg-stone-50 transition-colors cursor-pointer"
+              >
+                Edit Wishlist
+              </button>
+              <button
+                type="button"
+                onClick={onBackToCatalog}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white font-bold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <span>View in Catalog</span>
+                <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
               </button>
             </div>
           </div>

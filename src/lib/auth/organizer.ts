@@ -13,45 +13,125 @@ export interface OrganizerSessionPayload {
 }
 
 /**
- * Checks if the organizer credentials and signing secret are configured.
- * Rejects placeholder defaults from .env.example.
+ * Checks if the organizer session signing secret is configured.
+ * Rejects placeholder defaults and enforces minimum 32-character requirement.
+ * Restricts fallbacks to organizer-scoped variables to avoid collisions with ambient secrets.
  */
 function getSigningSecret(): string | null {
-  const secret = process.env.ORGANIZER_SESSION_SECRET;
-  if (!secret || secret.includes('your-session-signing-secret') || secret.length < 16) {
+  const raw =
+    process.env.ORGANIZER_SESSION_SECRET ||
+    process.env.ORGANIZER_SESSION_KEY;
+
+  if (!raw || typeof raw !== 'string') {
     return null;
   }
+
+  // Strip wrapping quotes if user pasted with quotes into hosting dashboard
+  let secret = raw.trim();
+  if (
+    (secret.startsWith('"') && secret.endsWith('"') && secret.length >= 2) ||
+    (secret.startsWith("'") && secret.endsWith("'") && secret.length >= 2)
+  ) {
+    secret = secret.slice(1, -1).trim();
+  }
+
+  const lower = secret.toLowerCase();
+  if (
+    lower.includes('your-session-signing-secret') ||
+    lower.includes('placeholder') ||
+    lower.includes('changeme') ||
+    secret.length < 32
+  ) {
+    return null;
+  }
+
   return secret;
 }
 
+/**
+ * Checks if the organizer secret passphrase is configured.
+ * Rejects placeholder defaults.
+ * Restricts fallbacks to organizer-scoped variables.
+ */
 function getStoredPassphrase(): string | null {
-  const passphrase = process.env.ORGANIZER_SECRET_PASSPHRASE;
-  if (!passphrase || passphrase.includes('your-organizer-secret-passphrase') || passphrase.trim().length === 0) {
+  const raw =
+    process.env.ORGANIZER_SECRET_PASSPHRASE ||
+    process.env.ORGANIZER_PASSPHRASE;
+
+  if (!raw || typeof raw !== 'string') {
     return null;
   }
-  return passphrase.trim();
+
+  // Trim outer whitespace/newlines only; do not strip quotes here so legitimate passphrases with quotes are preserved
+  const passphrase = raw.trim();
+  const lower = passphrase.toLowerCase();
+  if (
+    lower.includes('your-organizer-secret-passphrase') ||
+    lower.includes('your-passphrase') ||
+    lower.includes('placeholder') ||
+    lower.includes('changeme') ||
+    passphrase.length === 0
+  ) {
+    return null;
+  }
+
+  return passphrase;
+}
+
+export interface VerifyPassphraseResult {
+  isValid: boolean;
+  isConfigured: boolean;
 }
 
 /**
  * Timing-safe passphrase verification.
- * Hashes both strings with SHA-256 to ensure fixed-length buffers for crypto.timingSafeEqual.
- * Fails closed if server configuration is missing.
+ * Pre-hashes strings with SHA-256 to ensure fixed-length buffers for crypto.timingSafeEqual.
+ *
+ * Security & Integrity guarantees:
+ * 1. Checks exact match first: never mutates or strips quotes from user input.
+ * 2. If exact match fails and stored passphrase has wrapping quotes from hosting UI copy-paste,
+ *    checks tolerance match against unquoted stored secret.
+ * 3. Distinguishes between unconfigured server environment and invalid passphrase input.
+ * 4. Logs NO sensitive information (no values, no character counts/lengths).
  */
-export function verifyOrganizerPassphrase(submittedPassphrase: string): boolean {
+export function verifyOrganizerPassphrase(submittedPassphrase: string): VerifyPassphraseResult {
   const stored = getStoredPassphrase();
   if (!stored) {
-    console.warn('[Organizer Auth] ORGANIZER_SECRET_PASSPHRASE is not configured on the server. Failing closed.');
-    return false;
+    console.warn('[Organizer Auth] Passphrase is not configured in server environment variables.');
+    return { isValid: false, isConfigured: false };
   }
 
   if (!submittedPassphrase || typeof submittedPassphrase !== 'string') {
-    return false;
+    return { isValid: false, isConfigured: true };
   }
 
-  const hashStored = crypto.createHash('sha256').update(stored).digest();
-  const hashSubmitted = crypto.createHash('sha256').update(submittedPassphrase.trim()).digest();
+  // Only trim leading/trailing whitespace from submitted passphrase; NEVER strip quotes from user input
+  const cleanSubmitted = submittedPassphrase.trim();
 
-  return crypto.timingSafeEqual(hashStored, hashSubmitted);
+  // Primary Check: Exact comparison
+  const hashStored = crypto.createHash('sha256').update(stored).digest();
+  const hashSubmitted = crypto.createHash('sha256').update(cleanSubmitted).digest();
+
+  if (crypto.timingSafeEqual(hashStored, hashSubmitted)) {
+    return { isValid: true, isConfigured: true };
+  }
+
+  // Secondary Check (Tolerance fallback): If stored secret has accidental outer quotes from Vercel UI copy-paste
+  if (
+    (stored.startsWith('"') && stored.endsWith('"') && stored.length >= 2) ||
+    (stored.startsWith("'") && stored.endsWith("'") && stored.length >= 2)
+  ) {
+    const unquotedStored = stored.slice(1, -1).trim();
+    const hashUnquoted = crypto.createHash('sha256').update(unquotedStored).digest();
+    if (crypto.timingSafeEqual(hashUnquoted, hashSubmitted)) {
+      return { isValid: true, isConfigured: true };
+    }
+  }
+
+  // Safe diagnostic log: reveals NO passphrase values, characters, or lengths
+  console.warn('[Organizer Auth] Passphrase verification failed: passphrase mismatch.');
+
+  return { isValid: false, isConfigured: true };
 }
 
 /**
@@ -161,14 +241,15 @@ export async function getOrganizerAuthSession(): Promise<
 }
 
 /**
- * Sets an HTTP-only, secure, strict session cookie on the response.
+ * Sets an HTTP-only, secure, lax session cookie on the response.
+ * Uses sameSite: 'lax' to ensure robust cookie persistence across Server Action round trips in production.
  */
 export async function setOrganizerSessionCookie(token: string): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(ORGANIZER_COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    sameSite: 'lax',
     path: '/',
     maxAge: SESSION_DURATION_SECONDS,
   });
