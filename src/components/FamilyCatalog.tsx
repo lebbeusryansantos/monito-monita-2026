@@ -24,22 +24,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     item: WishlistItem;
   } | null>(null);
 
-  // Extract catalog items: An item is visible if it is approved, OR if it is an edit with a previousApprovedVersion
+  // Extract catalog items: All active wishlists appear immediately in the catalog
   const catalogEntries = useMemo(() => {
     const list: { participant: Participant; item: WishlistItem }[] = [];
 
     participants.forEach((p) => {
       if (!p.activeWishlist) return;
-
-      if (p.activeWishlist.status === 'approved') {
-        list.push({ participant: p, item: p.activeWishlist });
-      } else if (p.activeWishlist.previousApprovedVersion) {
-        // Version continuity guarantee: Family sees previously approved version while edit is pending
-        list.push({
-          participant: p,
-          item: p.activeWishlist.previousApprovedVersion as WishlistItem,
-        });
-      }
+      list.push({ participant: p, item: p.activeWishlist });
     });
 
     return list;
@@ -80,12 +71,12 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             Family Wishlist Catalog
           </h1>
           <p className="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
-            Browse approved gift requests across all {groups.length} family groups. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
+            Browse gift requests across all {groups.length} family groups. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-4 text-xs font-medium text-emerald-200">
             <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
               <Gift className="w-4 h-4 text-amber-300" />
-              <strong>{totalApproved}</strong> Wishlists Approved & Live
+              <strong>{totalApproved}</strong> Wishlists Shared & Live
             </span>
             <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
               <Users className="w-4 h-4 text-amber-300" />

@@ -97,8 +97,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <UserCheck className="w-4 h-4" />
               <span>{currentParticipant ? currentParticipant.name : 'My Wishlist'}</span>
-              {currentParticipant?.activeWishlist?.status === 'pending' && (
-                <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+              {currentParticipant?.activeWishlist && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400" title="Wishlist Active"></span>
               )}
             </button>
 
@@ -113,11 +113,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <ShieldCheck className="w-4 h-4 text-amber-400" />
               <span className="hidden md:inline">Organizer</span>
               <span className="md:hidden">Admin</span>
-              {pendingCount > 0 && (
-                <span className="bg-amber-500 text-stone-900 text-xs px-1.5 py-0.2 rounded-full font-bold">
-                  {pendingCount}
-                </span>
-              )}
             </button>
           </nav>
 

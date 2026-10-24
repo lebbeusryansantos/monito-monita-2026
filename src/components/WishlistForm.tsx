@@ -47,6 +47,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
   // UI state
   const [submittedFeedback, setSubmittedFeedback] = useState<boolean>(false);
+  const [agreedToRules, setAgreedToRules] = useState<boolean>(false);
   const [validationErrors, setValidationErrors] = useState<{ [key: string]: string }>({});
 
   // Calculations per README formula:
@@ -82,6 +83,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       errors.quantity = 'Quantity must be at least 1.';
     }
 
+    if (!agreedToRules) {
+      errors.agreement = 'Please read and agree to the family gift exchange rules before submitting.';
+    }
+
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -89,27 +94,6 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
-
-    // Preserve previous approved snapshot if this is an edit to an already approved wishlist
-    let previousApproved = existing?.previousApprovedVersion;
-    if (existing?.status === 'approved') {
-      previousApproved = {
-        id: existing.id,
-        participantId: existing.participantId,
-        giftName: existing.giftName,
-        unitPrice: existing.unitPrice,
-        quantity: existing.quantity,
-        totalCost: existing.totalCost,
-        excess: existing.excess,
-        isSurprise: existing.isSurprise,
-        notes: existing.notes,
-        specifications: existing.specifications,
-        procurementSource: existing.procurementSource,
-        imageUrl: existing.imageUrl,
-        status: 'approved',
-        submittedAt: existing.submittedAt,
-      };
-    }
 
     const updatedItem: WishlistItem = {
       id: existing?.id ?? `w-${participant.id}-${Date.now()}`,
@@ -124,9 +108,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       procurementSource: procurementSource.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
       notes: notes.trim() || undefined,
-      status: 'pending', // Submissions/edits go to pending review
+      status: 'approved', // Directly published to the family catalog!
       submittedAt: new Date().toISOString(),
-      previousApprovedVersion: previousApproved,
+      previousApprovedVersion: undefined,
     };
 
     onSaveWishlist(updatedItem);
@@ -170,23 +154,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
         {/* Current Approval Status Badge */}
         <div className="sm:text-right">
-          <span className="text-[11px] text-stone-400 font-medium block">Current Status</span>
-          {existing?.status === 'approved' && (
+          <span className="text-[11px] text-stone-400 font-medium block">Catalog Status</span>
+          {existing ? (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Approved & Public
+              <CheckCircle2 className="w-3.5 h-3.5" /> Live in Family Catalog
             </span>
-          )}
-          {existing?.status === 'pending' && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
-              <Clock className="w-3.5 h-3.5" /> Pending Organizer Approval
-            </span>
-          )}
-          {existing?.status === 'rejected' && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300">
-              <AlertTriangle className="w-3.5 h-3.5" /> Action Required (Rejected)
-            </span>
-          )}
-          {!existing && (
+          ) : (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-stone-100 text-stone-700 border border-stone-300">
               Not Yet Submitted
             </span>
@@ -194,45 +167,30 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         </div>
       </div>
 
-      {/* Version Continuity Banner (If an edit has a previous approved version) */}
-      {existing?.status === 'pending' && existing?.previousApprovedVersion && (
-        <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 text-xs text-sky-900 flex items-start gap-3">
-          <RotateCcw className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+      {/* Organizer Friendly Note (if any) */}
+      {existing?.rejectionReason && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <span className="font-bold text-sky-950 block">
-              Version Continuity Active:
-            </span>
-            <p className="leading-relaxed">
-              You submitted a revision for "<strong>{existing.giftName}</strong>". While under organizer review, your previous approved wishlist ("<strong>{existing.previousApprovedVersion.giftName}</strong>") remains publicly visible in the family catalog so your secret donor is never left without a valid wishlist!
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Rejection Notice Banner */}
-      {existing?.status === 'rejected' && existing?.rejectionReason && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-xs text-rose-900 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <span className="font-bold text-rose-950 block">Organizer Rejection Note:</span>
+            <span className="font-bold text-amber-950 block">Organizer Friendly Note:</span>
             <p className="leading-relaxed">{existing.rejectionReason}</p>
-            <p className="text-[11px] text-rose-700 font-medium pt-1">
-              Please revise the details below and re-submit for review.
+            <p className="text-[11px] text-amber-700 font-medium pt-1">
+              Please review or adjust your details below.
             </p>
           </div>
         </div>
       )}
 
-      {/* Success Feedback Banner after prototype submit */}
+      {/* Success Feedback Banner after submit */}
       {submittedFeedback && (
         <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-3 animate-in fade-in">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <span className="font-bold text-emerald-950 block">
-              Submission Sent for Organizer Approval!
+              Wishlist Saved & Live in Family Catalog! 🎄
             </span>
             <p className="leading-relaxed">
-              Your wishlist request has been forwarded to the Head Organizer review queue. Per Rule #3, it will appear in the official family catalog once verified.
+              Your gift request has been published directly to the family catalog for everyone to see. You can update or change it anytime before the deadline.
             </p>
           </div>
         </div>
@@ -486,17 +444,80 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           />
         </div>
 
+        {/* Family Agreement Card */}
+        <div className="bg-[#FAF7F2] p-5 rounded-2xl border border-[#E7E0D5] space-y-3.5">
+          <div className="flex items-center gap-2">
+            <span className="text-base">🎁</span>
+            <h3 className="text-sm font-bold text-stone-900">
+              A Little Agreement Before You Submit
+            </h3>
+          </div>
+
+          <ul className="space-y-1.5 text-xs text-stone-600 leading-relaxed pl-1">
+            <li className="flex items-start gap-2">
+              <span className="text-amber-700 font-bold">•</span>
+              <span>I selected my own name and will submit my own wishlist.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-amber-700 font-bold">•</span>
+              <span>My gift requests are appropriate, clear, and within the family&apos;s agreed budget.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-amber-700 font-bold">•</span>
+              <span>I understand that wishlist items are preferences, not guarantees.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-amber-700 font-bold">•</span>
+              <span>I will update my wishlist if my preferences change and respect everyone&apos;s participation in the exchange.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="text-amber-700 font-bold">•</span>
+              <span>I will keep the gift exchange fun, considerate, and respectful.</span>
+            </li>
+          </ul>
+
+          <div className="pt-2 border-t border-[#E7E0D5]">
+            <label className="flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="rulesAgreementCheckbox"
+                checked={agreedToRules}
+                onChange={(e) => {
+                  setAgreedToRules(e.target.checked);
+                  if (validationErrors.agreement) {
+                    setValidationErrors((prev) => ({ ...prev, agreement: '' }));
+                  }
+                }}
+                className="mt-0.5 sm:mt-0 w-4 h-4 text-[#0f4c3a] border-stone-300 rounded focus:ring-[#0f4c3a] cursor-pointer"
+              />
+              <span className="text-xs font-bold text-stone-800">
+                I have read and agree to the family gift exchange rules.
+              </span>
+            </label>
+            {validationErrors.agreement && (
+              <span className="text-xs text-rose-600 block mt-1.5 font-medium">
+                {validationErrors.agreement}
+              </span>
+            )}
+          </div>
+        </div>
+
         {/* Submit Actions */}
         <div className="pt-4 border-t border-stone-200 flex flex-col sm:flex-row items-center justify-between gap-3">
           <span className="text-xs text-stone-500 text-center sm:text-left">
-            Submitting will flag your request as <strong>Pending Organizer Review</strong>.
+            Your wishlist will appear in the family catalog immediately upon saving.
           </span>
           <button
             type="submit"
-            className="w-full sm:w-auto px-6 py-3 bg-[#0f4c3a] hover:bg-[#0a3528] text-white font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
+            disabled={!agreedToRules}
+            className={`w-full sm:w-auto px-6 py-3 font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${
+              agreedToRules
+                ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white cursor-pointer hover:shadow-lg'
+                : 'bg-stone-200 text-stone-400 cursor-not-allowed opacity-75'
+            }`}
           >
             <Gift className="w-4 h-4 text-amber-300" />
-            <span>Submit for Organizer Approval</span>
+            <span>{existing ? 'Update & Save Wishlist' : 'Save & Share My Wishlist'}</span>
           </button>
         </div>
       </form>

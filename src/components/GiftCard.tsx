@@ -57,7 +57,7 @@ export const GiftCard: React.FC<GiftCardProps> = ({ participant, item, onClick }
             {participant.name}
           </span>
           <span className="text-[11px] font-medium text-emerald-200 bg-emerald-950/70 px-2 py-0.5 rounded-md backdrop-blur-xs">
-            Approved
+            Live Wishlist
           </span>
         </div>
       </div>

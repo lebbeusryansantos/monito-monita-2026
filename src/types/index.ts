@@ -45,7 +45,7 @@ export interface Participant {
   name: string;
   groupId: FamilyGroupId;
   groupName: string;
-  pin: string; // Mock PIN e.g. "1234"
+  pin?: string;
   activeWishlist?: WishlistItem;
   // Private organizer fulfillment audit
   fulfillment?: {

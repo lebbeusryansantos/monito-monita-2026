@@ -16,16 +16,9 @@ export default function Home() {
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
 
   // Compute counts
-  const approvedCount = participants.filter((p) => {
-    if (!p.activeWishlist) return false;
-    return p.activeWishlist.status === 'approved' || !!p.activeWishlist.previousApprovedVersion;
-  }).length;
+  const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
 
-  const pendingCount = participants.filter(
-    (p) => p.activeWishlist?.status === 'pending'
-  ).length;
-
-  // Handle participant login from PIN screen
+  // Handle participant login from selection screen
   const handleLoginSuccess = (p: Participant) => {
     // Find freshest participant instance from state
     const fresh = participants.find((item) => item.id === p.id) || p;
@@ -37,14 +30,18 @@ export default function Home() {
     setCurrentParticipant(null);
   };
 
-  // Participant saves/updates wishlist (moves to pending for organizer review)
+  // Participant saves/updates wishlist (directly published to family catalog)
   const handleSaveWishlist = (updatedItem: WishlistItem) => {
     setParticipants((prev) =>
       prev.map((p) => {
         if (p.id === updatedItem.participantId) {
           const updated = {
             ...p,
-            activeWishlist: updatedItem,
+            activeWishlist: {
+              ...updatedItem,
+              status: 'approved' as const,
+              previousApprovedVersion: undefined,
+            },
           };
           if (currentParticipant?.id === p.id) {
             setCurrentParticipant(updated);
@@ -56,17 +53,17 @@ export default function Home() {
     );
   };
 
-  // Organizer approves wishlist
+  // Organizer clears note on wishlist
   const handleApproveWishlist = (participantId: string) => {
     setParticipants((prev) =>
       prev.map((p) => {
         if (p.id === participantId && p.activeWishlist) {
-          const approvedItem: WishlistItem = {
+          const clearedItem: WishlistItem = {
             ...p.activeWishlist,
             status: 'approved',
-            previousApprovedVersion: undefined, // New revision is now live!
+            rejectionReason: undefined,
           };
-          const updated = { ...p, activeWishlist: approvedItem };
+          const updated = { ...p, activeWishlist: clearedItem };
           if (currentParticipant?.id === p.id) {
             setCurrentParticipant(updated);
           }
@@ -77,17 +74,16 @@ export default function Home() {
     );
   };
 
-  // Organizer rejects wishlist with feedback
+  // Organizer attaches friendly note / requests revision
   const handleRejectWishlist = (participantId: string, reason: string) => {
     setParticipants((prev) =>
       prev.map((p) => {
         if (p.id === participantId && p.activeWishlist) {
-          const rejectedItem: WishlistItem = {
+          const notedItem: WishlistItem = {
             ...p.activeWishlist,
-            status: 'rejected',
             rejectionReason: reason,
           };
-          const updated = { ...p, activeWishlist: rejectedItem };
+          const updated = { ...p, activeWishlist: notedItem };
           if (currentParticipant?.id === p.id) {
             setCurrentParticipant(updated);
           }
@@ -144,8 +140,8 @@ export default function Home() {
         setActiveTab={setActiveTab}
         currentParticipant={currentParticipant}
         onLogout={handleLogout}
-        pendingCount={pendingCount}
-        approvedCount={approvedCount}
+        pendingCount={0}
+        approvedCount={sharedCount}
       />
 
       {/* Main Content Area */}

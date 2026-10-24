@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Lock, UserCheck, ShieldAlert, ShieldCheck, KeyRound, ArrowRight } from 'lucide-react';
+import { UserCheck, Sparkles, ArrowRight, HeartHandshake } from 'lucide-react';
 import { Participant, FamilyGroup } from '../types';
 
 interface PinLoginProps {
@@ -16,54 +16,46 @@ export const PinLogin: React.FC<PinLoginProps> = ({
   onLoginSuccess,
 }) => {
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>('');
-  const [pin, setPin] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleSelectParticipant = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (!selectedParticipantId) {
-      setError('Please select your name from the family roster.');
+      setError('Please choose your name from the dropdown to continue.');
       return;
     }
 
     const participant = participants.find((p) => p.id === selectedParticipantId);
     if (!participant) {
-      setError('Participant not found.');
-      return;
-    }
-
-    // Prototype PIN verification demonstration (1234 or matching participant's mock pin)
-    if (pin.trim() !== participant.pin && pin.trim() !== '1234') {
-      setError('Invalid PIN code. For this prototype, use demo PIN: 1234');
+      setError('Participant not found. Please try again.');
       return;
     }
 
     onLoginSuccess(participant);
   };
 
-
   return (
     <div className="max-w-md mx-auto my-8">
       <div className="bg-white rounded-3xl shadow-xl border border-[#e5ded3] overflow-hidden">
-        {/* Header Ribbon */}
+        {/* Festive Header */}
         <div className="bg-gradient-to-r from-[#991b1b] via-[#b91c1c] to-[#7f1d1d] text-white p-6 text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center mx-auto border border-white/20">
-            <Lock className="w-6 h-6 text-amber-200" />
+            <UserCheck className="w-6 h-6 text-amber-200" />
           </div>
-          <h2 className="text-2xl font-black tracking-tight">Participant Verification</h2>
+          <h2 className="text-2xl font-black tracking-tight">Choose Your Name</h2>
           <p className="text-rose-100 text-xs">
-            Enter your organizer-assigned 4-digit PIN to submit or edit your wishlist.
+            Select your name from the family roster to view or submit your 2026 Christmas wishlist.
           </p>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleLogin} className="p-6 sm:p-8 space-y-5">
+        {/* Selection Form */}
+        <form onSubmit={handleSelectParticipant} className="p-6 sm:p-8 space-y-5">
           {/* Pre-Registered Name Selector */}
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              1. Find Your Name in the Roster <span className="text-rose-600">*</span>
+              Find Your Name in the Family Roster <span className="text-rose-600">*</span>
             </label>
             <select
               value={selectedParticipantId}
@@ -71,7 +63,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
                 setSelectedParticipantId(e.target.value);
                 setError(null);
               }}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-white text-stone-900 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#991b1b] focus:border-transparent font-medium"
+              className="w-full px-3.5 py-3 rounded-xl border border-stone-300 bg-white text-stone-900 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#991b1b] focus:border-transparent font-semibold shadow-2xs"
             >
               <option value="">-- Choose your name --</option>
               {groups.map((grp) => {
@@ -89,43 +81,14 @@ export const PinLogin: React.FC<PinLoginProps> = ({
               })}
             </select>
             <span className="text-[11px] text-stone-400 block">
-              Names are pre-registered by the organizer per Directive protocols.
-            </span>
-          </div>
-
-          {/* 4-digit PIN Input */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-                2. Enter Private 4-Digit PIN <span className="text-rose-600">*</span>
-              </label>
-              <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
-                Prototype PIN: 1234
-              </span>
-            </div>
-            <div className="relative">
-              <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                maxLength={4}
-                value={pin}
-                onChange={(e) => {
-                  setPin(e.target.value.replace(/\D/g, ''));
-                  setError(null);
-                }}
-                placeholder="• • • •"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-300 text-stone-900 text-center tracking-widest text-lg font-mono focus:outline-hidden focus:ring-2 focus:ring-[#991b1b] focus:border-transparent bg-stone-50/50"
-              />
-            </div>
-            <span className="text-[11px] text-stone-400 block">
-              Assigned privately to prevent unauthorized editing. Prototype note: shared test PIN 1234 is used for demonstration only.
+              All 29 registered members across 11 groups are listed.
             </span>
           </div>
 
           {/* Error Message */}
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+              <span className="font-bold">⚠️</span>
               <span>{error}</span>
             </div>
           )}
@@ -133,22 +96,21 @@ export const PinLogin: React.FC<PinLoginProps> = ({
           {/* Submit Button */}
           <button
             type="submit"
-            className="w-full py-3 bg-[#0f4c3a] hover:bg-[#092f24] text-white font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 hover:shadow-lg"
+            className="w-full py-3.5 bg-[#0f4c3a] hover:bg-[#092f24] text-white font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 hover:shadow-lg cursor-pointer"
           >
-            <UserCheck className="w-4 h-4 text-amber-300" />
-            <span>Verify & Access My Wishlist</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>Continue to My Wishlist</span>
+            <ArrowRight className="w-4 h-4 text-amber-300" />
           </button>
         </form>
 
-        {/* Prototype Authentication Notice */}
+        {/* Friendly Trust Reminder Banner */}
         <div className="bg-[#FAF7F2] p-5 border-t border-[#e5ded3] space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-stone-700">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>2026 Family Roster Verification</span>
+            <HeartHandshake className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>Family Honor System 🎄</span>
           </div>
           <p className="text-[11px] text-stone-500 leading-relaxed">
-            All 29 family members across 11 groups are registered. For this prototype environment, enter test PIN <strong className="font-mono text-stone-800">1234</strong> to verify and manage your wishlist. In production, organizer-issued private PINs or SMS OTP will be required.
+            No PIN or password required! Please choose only your own name to view, submit, or update your personal wishlist.
           </p>
         </div>
       </div>
