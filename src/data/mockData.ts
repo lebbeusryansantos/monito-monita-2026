@@ -1,26 +1,26 @@
 import { FamilyGroup, Participant, WishlistItem } from '../types';
 
 export const FAMILY_GROUPS: FamilyGroup[] = [
-  { id: 'mandaluyong', code: 'GRP A', name: 'Mandaluyong', location: 'Mandaluyong City' },
-  { id: 'laguna', code: 'GRP B', name: 'Laguna', location: 'Laguna Province' },
-  { id: 'condo', code: 'GRP C', name: 'Condo Unit', location: 'Makati Condo' },
+  { id: 'mandaluyong', code: 'GRP A', name: 'Metro Manila Cluster', location: 'Mandaluyong / Pasig' },
+  { id: 'laguna', code: 'GRP B', name: 'Rizal Cluster', location: 'Cainta / Antipolo' },
+  { id: 'condo', code: 'GRP C', name: 'Makati Condo Cluster', location: 'Makati City' },
   { id: 'aquino-villanueva', code: 'GRP D', name: 'Aquino-Villanueva Family', location: 'Quezon City' },
-  { id: 'paranaque', code: 'GRP E', name: 'Parañaque', location: 'Parañaque City' },
-  { id: 'macalinao-garcia', code: 'GRP F', name: 'Macalinao-Garcia Family', location: 'Pasig City' },
-  { id: 'cainta', code: 'GRP G', name: 'Cainta', location: 'Cainta, Rizal' },
-  { id: 'bacol', code: 'GRP H', name: 'Bacol', location: 'Taguig' },
-  { id: 'egot-villanueva', code: 'GRP I', name: 'Egot-Villanueva Family', location: 'Marikina' },
+  { id: 'paranaque', code: 'GRP E', name: 'South Cluster', location: 'Parañaque / Muntinlupa' },
+  { id: 'macalinao-garcia', code: 'GRP F', name: 'Macalinao-Garcia Family', location: 'Santa Rosa / Calamba' },
+  { id: 'cainta', code: 'GRP G', name: 'Cavite Cluster', location: 'Imus / Bacoor' },
+  { id: 'bacol', code: 'GRP H', name: 'Bulacan Cluster', location: 'Malolos / Meycauayan' },
+  { id: 'egot-villanueva', code: 'GRP I', name: 'Egot-Villanueva Family', location: 'Marikina City' },
   { id: 'nueve-house', code: 'GRP J', name: 'Nueve House', location: 'San Juan' },
   { id: 'cuevas-villanueva', code: 'GRP K', name: 'Cuevas-Villanueva Family', location: 'Metro Manila' },
 ];
 
 export const INITIAL_PARTICIPANTS: Participant[] = [
-  // --- GRP A: MANDALUYONG ---
+  // --- GRP A: METRO MANILA CLUSTER ---
   {
     id: 'p-mateo',
     name: 'Mateo',
     groupId: 'mandaluyong',
-    groupName: 'Mandaluyong',
+    groupName: 'Metro Manila Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-mateo',
@@ -48,7 +48,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-bea',
     name: 'Bea',
     groupId: 'mandaluyong',
-    groupName: 'Mandaluyong',
+    groupName: 'Metro Manila Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-bea',
@@ -74,7 +74,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-sofia',
     name: 'Sofia',
     groupId: 'mandaluyong',
-    groupName: 'Mandaluyong',
+    groupName: 'Metro Manila Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-sofia',
@@ -102,7 +102,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-rafael',
     name: 'Rafael',
     groupId: 'mandaluyong',
-    groupName: 'Mandaluyong',
+    groupName: 'Metro Manila Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-rafael',
@@ -125,12 +125,12 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
   },
 
-  // --- GRP B: LAGUNA ---
+  // --- GRP B: RIZAL CLUSTER ---
   {
     id: 'p-clara',
     name: 'Clara',
     groupId: 'laguna',
-    groupName: 'Laguna',
+    groupName: 'Rizal Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-clara',
@@ -156,7 +156,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-diego',
     name: 'Diego',
     groupId: 'laguna',
-    groupName: 'Laguna',
+    groupName: 'Rizal Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-diego',
@@ -182,8 +182,11 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-lucas',
     name: 'Lucas',
     groupId: 'laguna',
-    groupName: 'Laguna',
+    groupName: 'Rizal Cluster',
     pin: '1234',
+    // Version Continuity demo: Lucas edited his approved wishlist to SPF 50+.
+    // The public catalog still displays the original approved SPF15 version,
+    // while the organizer dashboard displays the pending revised submission!
     activeWishlist: {
       id: 'w-lucas-pending-revision',
       participantId: 'p-lucas',
@@ -223,7 +226,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-elena',
     name: 'Elena',
     groupId: 'laguna',
-    groupName: 'Laguna',
+    groupName: 'Rizal Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-elena',
@@ -246,12 +249,12 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
   },
 
-  // --- GRP C: CONDO UNIT ---
+  // --- GRP C: MAKATI CONDO CLUSTER ---
   {
     id: 'p-gabriel',
     name: 'Gabriel',
     groupId: 'condo',
-    groupName: 'Condo Unit',
+    groupName: 'Makati Condo Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-gabriel',
@@ -270,14 +273,14 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
     fulfillment: {
       grantedOnTheDay: true,
-      pickedBy: 'Isabella',
+      pickedBy: 'Carlo',
     },
   },
   {
     id: 'p-isabella',
     name: 'Isabella',
     groupId: 'condo',
-    groupName: 'Condo Unit',
+    groupName: 'Makati Condo Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-isabella',
@@ -297,6 +300,32 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     fulfillment: {
       grantedOnTheDay: true,
       pickedBy: 'Gabriel',
+    },
+  },
+  {
+    id: 'p-carlo',
+    name: 'Carlo',
+    groupId: 'condo',
+    groupName: 'Makati Condo Cluster',
+    pin: '1234',
+    activeWishlist: {
+      id: 'w-carlo',
+      participantId: 'p-carlo',
+      giftName: 'Precision Shaving & Grooming Starter Bundle',
+      unitPrice: 680,
+      quantity: 1,
+      totalCost: 680,
+      excess: 180,
+      isSurprise: false,
+      specifications: 'Ergonomic handle + 4 refill blades pack',
+      procurementSource: 'Watsons or Supermarket Grooming Aisle',
+      imageUrl: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&w=600&q=80',
+      status: 'approved',
+      submittedAt: '2026-12-10T14:40:00Z',
+    },
+    fulfillment: {
+      grantedOnTheDay: true,
+      pickedBy: 'Isabella',
     },
   },
 
@@ -356,12 +385,12 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
   },
 
-  // --- GRP G: CAINTA ---
+  // --- GRP G: CAVITE CLUSTER ---
   {
     id: 'p-andres',
     name: 'Andres',
     groupId: 'cainta',
-    groupName: 'Cainta',
+    groupName: 'Cavite Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-andres',
@@ -387,7 +416,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     id: 'p-carmela',
     name: 'Carmela',
     groupId: 'cainta',
-    groupName: 'Cainta',
+    groupName: 'Cavite Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-carmela',
@@ -409,11 +438,13 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
       pickedBy: 'Andres',
     },
   },
+
+  // --- EXAMPLE OF A PENDING INITIAL SUBMISSION (FOR DASHBOARD DEMO) ---
   {
     id: 'p-joaquin',
     name: 'Joaquin',
     groupId: 'cainta',
-    groupName: 'Cainta',
+    groupName: 'Cavite Cluster',
     pin: '1234',
     activeWishlist: {
       id: 'w-joaquin',
@@ -436,7 +467,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
   },
 
-  // --- GRP J: NUEVE HOUSE ---
+  // --- EXAMPLE OF A REJECTED SUBMISSION (FOR RESUBMISSION DEMO) ---
   {
     id: 'p-teresa',
     name: 'Teresa',
@@ -458,10 +489,37 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     },
     fulfillment: {
       grantedOnTheDay: null,
-      pickedBy: 'Teresa',
+      pickedBy: 'Emilio',
     },
   },
 
+  // --- EXAMPLE OF A SURPRISE / KAHIT ANO REQUEST ---
+  {
+    id: 'p-emilio',
+    name: 'Emilio',
+    groupId: 'nueve-house',
+    groupName: 'Nueve House',
+    pin: '1234',
+    activeWishlist: {
+      id: 'w-emilio',
+      participantId: 'p-emilio',
+      giftName: 'Surprise / Kahit Ano (Coffee & Kitchen Gadgets)',
+      unitPrice: 500,
+      quantity: 1,
+      totalCost: 500,
+      excess: 0,
+      isSurprise: true,
+      notes: 'Anything related to drip coffee, moka pot accessories, or cute kitchen mugs!',
+      specifications: 'Surprise me! No particular color restriction.',
+      imageUrl: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80',
+      status: 'approved',
+      submittedAt: '2026-12-11T14:15:00Z',
+    },
+    fulfillment: {
+      grantedOnTheDay: true,
+      pickedBy: 'Teresa',
+    },
+  },
   // --- GRP K: CUEVAS-VILLANUEVA FAMILY (New Category) ---
   {
     id: 'p-lorenz',
@@ -469,25 +527,6 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     groupId: 'cuevas-villanueva',
     groupName: 'Cuevas-Villanueva Family',
     pin: '1234',
-    activeWishlist: {
-      id: 'w-lorenz',
-      participantId: 'p-lorenz',
-      giftName: 'Precision Shaving & Grooming Starter Bundle',
-      unitPrice: 680,
-      quantity: 1,
-      totalCost: 680,
-      excess: 180,
-      isSurprise: false,
-      specifications: 'Ergonomic handle + 4 refill blades pack',
-      procurementSource: 'Watsons or Supermarket Grooming Aisle',
-      imageUrl: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&w=600&q=80',
-      status: 'approved',
-      submittedAt: '2026-12-10T14:40:00Z',
-    },
-    fulfillment: {
-      grantedOnTheDay: true,
-      pickedBy: 'Hazel',
-    },
   },
   {
     id: 'p-hazel',
@@ -495,9 +534,5 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     groupId: 'cuevas-villanueva',
     groupName: 'Cuevas-Villanueva Family',
     pin: '1234',
-    fulfillment: {
-      grantedOnTheDay: null,
-      pickedBy: 'Lorenz',
-    },
   },
 ];
