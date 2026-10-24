@@ -134,7 +134,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         <div className="border-t border-stone-100 pt-3">
           <div className="flex items-center gap-2 mb-2 text-xs font-bold text-stone-500 uppercase tracking-wider">
             <Filter className="w-3.5 h-3.5" />
-            <span>Filter by Family Cluster ({groups.length} Groups):</span>
+            <span>Filter by Family Group ({groups.length} Groups):</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -185,23 +185,37 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         /* Empty State */
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-stone-300 space-y-4 max-w-md mx-auto">
           <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
-            <AlertCircle className="w-8 h-8" />
+            {catalogEntries.length === 0 ? <Gift className="w-8 h-8" /> : <AlertCircle className="w-8 h-8" />}
           </div>
           <div>
-            <h3 className="text-lg font-bold text-stone-800">No Wishlists Found</h3>
-            <p className="text-xs text-stone-500 mt-1">
-              No approved wishlists matched your current search or group filter. Try adjusting your query.
+            <h3 className="text-lg font-bold text-stone-800">
+              {catalogEntries.length === 0 ? 'The 2026 Gift Exchange is Ready!' : 'No Wishlists Found'}
+            </h3>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              {catalogEntries.length === 0
+                ? 'No family wishlists have been submitted and approved yet. If you are a registered participant, click "Submit or Edit My Wishlist" above to make your request!'
+                : 'No approved wishlists matched your current search or group filter. Try adjusting your query.'}
             </p>
           </div>
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedGroup('all');
-            }}
-            className="px-4 py-2 bg-stone-800 text-white rounded-lg text-xs font-semibold hover:bg-stone-900 transition-colors"
-          >
-            Reset Filters
-          </button>
+          {catalogEntries.length > 0 ? (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedGroup('all');
+              }}
+              className="px-4 py-2 bg-stone-800 text-white rounded-lg text-xs font-semibold hover:bg-stone-900 transition-colors"
+            >
+              Reset Filters
+            </button>
+          ) : (
+            <button
+              onClick={onOpenSubmitWishlist}
+              className="px-5 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white rounded-xl text-xs font-bold transition-all shadow-sm inline-flex items-center gap-2"
+            >
+              <Gift className="w-4 h-4" />
+              <span>Submit My Wishlist</span>
+            </button>
+          )}
         </div>
       )}
 

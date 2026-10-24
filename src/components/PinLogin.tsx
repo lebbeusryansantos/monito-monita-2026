@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Lock, UserCheck, ShieldAlert, Sparkles, KeyRound, ArrowRight } from 'lucide-react';
+import { Lock, UserCheck, ShieldAlert, ShieldCheck, KeyRound, ArrowRight } from 'lucide-react';
 import { Participant, FamilyGroup } from '../types';
 
 interface PinLoginProps {
@@ -43,14 +43,6 @@ export const PinLogin: React.FC<PinLoginProps> = ({
     onLoginSuccess(participant);
   };
 
-  const quickLoginAs = (participantId: string) => {
-    const p = participants.find((item) => item.id === participantId);
-    if (p) {
-      setSelectedParticipantId(p.id);
-      setPin(p.pin);
-      onLoginSuccess(p);
-    }
-  };
 
   return (
     <div className="max-w-md mx-auto my-8">
@@ -108,7 +100,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
                 2. Enter Private 4-Digit PIN <span className="text-rose-600">*</span>
               </label>
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
-                Demo PIN: 1234
+                Prototype PIN: 1234
               </span>
             </div>
             <div className="relative">
@@ -126,7 +118,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
               />
             </div>
             <span className="text-[11px] text-stone-400 block">
-              Assigned privately to prevent unauthorized editing by other family members.
+              Assigned privately to prevent unauthorized editing. Prototype note: shared test PIN 1234 is used for demonstration only.
             </span>
           </div>
 
@@ -149,42 +141,15 @@ export const PinLogin: React.FC<PinLoginProps> = ({
           </button>
         </form>
 
-        {/* Quick Demo Login Personas */}
-        <div className="bg-[#FAF7F2] p-6 border-t border-[#e5ded3] space-y-3">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-stone-700">
-            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-            <span>Quick Demo Profiles (One-Click Testing)</span>
+        {/* Prototype Authentication Notice */}
+        <div className="bg-[#FAF7F2] p-5 border-t border-[#e5ded3] space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-stone-700">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>2026 Family Roster Verification</span>
           </div>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <button
-              onClick={() => quickLoginAs('p-mateo')}
-              className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
-            >
-              <strong className="block text-stone-900">Mateo (Approved)</strong>
-              <span className="text-[10px] text-stone-500">Metro Manila • ₱982</span>
-            </button>
-            <button
-              onClick={() => quickLoginAs('p-lucas')}
-              className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
-            >
-              <strong className="block text-stone-900">Lucas (Pending Edit)</strong>
-              <span className="text-[10px] text-stone-500">Rizal • Version continuity</span>
-            </button>
-            <button
-              onClick={() => quickLoginAs('p-teresa')}
-              className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
-            >
-              <strong className="block text-stone-900">Teresa (Rejected)</strong>
-              <span className="text-[10px] text-stone-500">Nueve House • Needs fix</span>
-            </button>
-            <button
-              onClick={() => quickLoginAs('p-andres')}
-              className="p-2.5 text-left bg-white rounded-lg border border-stone-200 hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
-            >
-              <strong className="block text-stone-900">Andres (Cash ₱500)</strong>
-              <span className="text-[10px] text-stone-500">Cavite • ₱0 excess</span>
-            </button>
-          </div>
+          <p className="text-[11px] text-stone-500 leading-relaxed">
+            All 29 family members across 11 groups are registered. For this prototype environment, enter test PIN <strong className="font-mono text-stone-800">1234</strong> to verify and manage your wishlist. In production, organizer-issued private PINs or SMS OTP will be required.
+          </p>
         </div>
       </div>
     </div>
