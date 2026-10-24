@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { WishlistItem } from '../../types';
+import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
 
 /**
  * The 29 official participants registered across the 11 family groups.
@@ -97,42 +98,6 @@ interface SanitizedWishlistPayload {
 }
 
 /**
- * Normalizes optional text fields.
- * If the user inputs "N/A" (or common variations such as "n/a", "NA", "None", "-"),
- * it is accepted without validation error and normalized to null.
- * Non-empty user content is preserved.
- */
-function normalizeOptionalText(value: string | undefined | null): string | null {
-  if (!value || typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  const lower = trimmed.toLowerCase();
-  const naValues = new Set([
-    'n/a',
-    'na',
-    'n / a',
-    'n.a.',
-    'none',
-    'wala',
-    '-',
-    '--',
-    'nil',
-    'not applicable',
-  ]);
-
-  if (naValues.has(lower)) {
-    return null;
-  }
-
-  return trimmed;
-}
-
-/**
  * Server-side validation and field allowlisting.
  *
  * Security & Integrity guarantees:
@@ -196,21 +161,40 @@ function validateAndSanitize(
     return { isValid: false, error: 'Quantity cannot exceed 100 units.' };
   }
 
-  // 6. Optional Text Field Lengths & N/A Normalization
-  const rawSpecifications = input.specifications?.trim();
-  if (rawSpecifications && rawSpecifications.length > 500) {
+  // 6. Required Detail Fields Validation (Specifications, Procurement Source, Buyer Notes)
+  // All three fields are required: users must enter actual information or "N/A" (any capitalization)
+  if (!input.specifications || typeof input.specifications !== 'string' || !input.specifications.trim()) {
+    return {
+      isValid: false,
+      error: 'Technical specifications are required. Enter specific details or "N/A" if you have no preference.',
+    };
+  }
+  const rawSpecifications = input.specifications.trim();
+  if (rawSpecifications.length > 500) {
     return { isValid: false, error: 'Specifications must be 500 characters or less.' };
   }
   const specifications = normalizeOptionalText(rawSpecifications);
 
-  const rawProcurementSource = input.procurementSource?.trim();
-  if (rawProcurementSource && rawProcurementSource.length > 500) {
+  if (!input.procurementSource || typeof input.procurementSource !== 'string' || !input.procurementSource.trim()) {
+    return {
+      isValid: false,
+      error: 'Procurement source is required. Enter a store, online link, or "N/A" if you have no preference.',
+    };
+  }
+  const rawProcurementSource = input.procurementSource.trim();
+  if (rawProcurementSource.length > 500) {
     return { isValid: false, error: 'Procurement source must be 500 characters or less.' };
   }
   const procurementSource = normalizeOptionalText(rawProcurementSource);
 
-  const rawNotes = input.notes?.trim();
-  if (rawNotes && rawNotes.length > 1000) {
+  if (!input.notes || typeof input.notes !== 'string' || !input.notes.trim()) {
+    return {
+      isValid: false,
+      error: 'Additional notes for buyer are required. Enter special instructions or "N/A" if none.',
+    };
+  }
+  const rawNotes = input.notes.trim();
+  if (rawNotes.length > 1000) {
     return { isValid: false, error: 'Additional notes must be 1000 characters or less.' };
   }
   const notes = normalizeOptionalText(rawNotes);
@@ -335,7 +319,7 @@ export async function submitWishlistAction(
     // Step 4: Inspect Existing Wishlist Record
     const { data: existingWishlist, error: checkError } = await client
       .from('wishlists')
-      .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at')
+      .select('id, gift_name, is_surprise, specifications, procurement_source, image_url, notes, unit_price, quantity, total_cost, excess, submitted_at')
       .eq('participant_id', sanitized.participantId)
       .maybeSingle();
 
@@ -352,6 +336,23 @@ export async function submitWishlistAction(
     }
 
     const now = new Date().toISOString();
+
+    // Stale item-specific detail clearing rule:
+    // When changing from a specific item (e.g., "Toy car") to a general preference (e.g., "Kahit ano"),
+    // clear stale item-specific details (specifications, procurement source, and image URL) in the database.
+    // Preserve custom buyer notes (e.g., "Kahit ano, basta hindi assignment sa Christmas break.").
+    const existingWasSpecific =
+      existingWishlist &&
+      !isGeneralPreference(existingWishlist.gift_name, existingWishlist.is_surprise);
+    const newIsGeneral = isGeneralPreference(sanitized.giftName, sanitized.isSurprise);
+
+    const finalSpecifications =
+      existingWasSpecific && newIsGeneral ? null : sanitized.specifications || null;
+    const finalProcurementSource =
+      existingWasSpecific && newIsGeneral ? null : sanitized.procurementSource || null;
+    const finalImageUrl =
+      existingWasSpecific && newIsGeneral ? null : sanitized.imageUrl || null;
+    const finalNotes = sanitized.notes || null;
 
     // Step 5: Branch A - Unconfirmed Initial Submission
     if (input.confirmOverwrite !== true) {
@@ -380,10 +381,10 @@ export async function submitWishlistAction(
         unit_price: sanitized.unitPrice,
         quantity: sanitized.quantity,
         is_surprise: sanitized.isSurprise,
-        specifications: sanitized.specifications || null,
-        procurement_source: sanitized.procurementSource || null,
-        image_url: sanitized.imageUrl || null,
-        notes: sanitized.notes || null,
+        specifications: finalSpecifications,
+        procurement_source: finalProcurementSource,
+        image_url: finalImageUrl,
+        notes: finalNotes,
         status: 'approved',
         submitted_at: now,
         updated_at: now,
@@ -480,10 +481,10 @@ export async function submitWishlistAction(
       unit_price: sanitized.unitPrice,
       quantity: sanitized.quantity,
       is_surprise: sanitized.isSurprise,
-      specifications: sanitized.specifications || null,
-      procurement_source: sanitized.procurementSource || null,
-      image_url: sanitized.imageUrl || null,
-      notes: sanitized.notes || null,
+      specifications: finalSpecifications,
+      procurement_source: finalProcurementSource,
+      image_url: finalImageUrl,
+      notes: finalNotes,
       status: 'approved',
       submitted_at: now,
       updated_at: now,

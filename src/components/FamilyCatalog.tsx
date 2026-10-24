@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Sparkles, Gift, Users, AlertCircle } from 'lucide-react';
+import { Search, Filter, Sparkles, Gift, Users, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
 import { GiftDetailModal } from './GiftDetailModal';
@@ -19,44 +19,49 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'submitted' | 'unsubmitted'>('all');
   const [activeModalData, setActiveModalData] = useState<{
     participant: Participant;
     item: WishlistItem;
   } | null>(null);
 
-  // Extract catalog items: All active wishlists appear immediately in the catalog
-  const catalogEntries = useMemo(() => {
-    const list: { participant: Participant; item: WishlistItem }[] = [];
+  // Stats across the official 29-member roster
+  const totalParticipants = participants.length;
+  const submittedCount = useMemo(
+    () => participants.filter((p) => !!p.activeWishlist).length,
+    [participants]
+  );
+  const unsubmittedCount = totalParticipants - submittedCount;
+  const itemsWithExcess = useMemo(
+    () => participants.filter((p) => p.activeWishlist && p.activeWishlist.excess > 0).length,
+    [participants]
+  );
 
-    participants.forEach((p) => {
-      if (!p.activeWishlist) return;
-      list.push({ participant: p, item: p.activeWishlist });
-    });
+  // Filter participants by group, submission status, and search query
+  const filteredParticipants = useMemo(() => {
+    return participants.filter((p) => {
+      // Group filter
+      const matchesGroup = selectedGroup === 'all' || p.groupId === selectedGroup;
 
-    return list;
-  }, [participants]);
+      // Status filter
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'submitted' && !!p.activeWishlist) ||
+        (statusFilter === 'unsubmitted' && !p.activeWishlist);
 
-  // Filtering by search & family group
-  const filteredEntries = useMemo(() => {
-    return catalogEntries.filter(({ participant, item }) => {
-      const matchesGroup =
-        selectedGroup === 'all' || participant.groupId === selectedGroup;
-
+      // Search query (matches participant name, family group, gift name, specs)
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
-        participant.name.toLowerCase().includes(q) ||
-        participant.groupName.toLowerCase().includes(q) ||
-        item.giftName.toLowerCase().includes(q) ||
-        (item.specifications && item.specifications.toLowerCase().includes(q));
+        p.name.toLowerCase().includes(q) ||
+        p.groupName.toLowerCase().includes(q) ||
+        (p.activeWishlist && p.activeWishlist.giftName.toLowerCase().includes(q)) ||
+        (p.activeWishlist?.specifications &&
+          p.activeWishlist.specifications.toLowerCase().includes(q));
 
-      return matchesGroup && matchesSearch;
+      return matchesGroup && matchesStatus && matchesSearch;
     });
-  }, [catalogEntries, selectedGroup, searchQuery]);
-
-  // Quick stats
-  const totalApproved = catalogEntries.length;
-  const itemsWithExcess = catalogEntries.filter((e) => e.item.excess > 0).length;
+  }, [participants, selectedGroup, statusFilter, searchQuery]);
 
   return (
     <div className="space-y-6">
@@ -73,15 +78,21 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           <p className="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
             Browse gift requests across all {groups.length} family groups. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
           </p>
-          <div className="pt-2 flex flex-wrap items-center gap-4 text-xs font-medium text-emerald-200">
+          <div className="pt-2 flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-medium text-emerald-200">
             <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
-              <Gift className="w-4 h-4 text-amber-300" />
-              <strong>{totalApproved}</strong> Wishlists Shared & Live
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <strong>{submittedCount} of {totalParticipants}</strong> Wishlists Submitted
             </span>
             <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
-              <Users className="w-4 h-4 text-amber-300" />
-              <strong>{itemsWithExcess}</strong> Items have excess to be shouldered
+              <Clock className="w-4 h-4 text-amber-300" />
+              <strong>{unsubmittedCount}</strong> Awaiting Wishlist
             </span>
+            {itemsWithExcess > 0 && (
+              <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
+                <Users className="w-4 h-4 text-amber-300" />
+                <strong>{itemsWithExcess}</strong> Items with excess
+              </span>
+            )}
           </div>
         </div>
 
@@ -89,8 +100,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
       </div>
 
-      {/* Search & Group Filters Bar */}
-      <div className="bg-white rounded-2xl p-4 shadow-xs border border-[#e8e2d8] space-y-4">
+      {/* Search, Status & Group Filters Bar */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#e8e2d8] space-y-4">
+        {/* Top Row: Search and Action Button */}
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           {/* Search Input */}
           <div className="relative w-full sm:w-96">
@@ -99,13 +111,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by participant, gift name, or specs..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] focus:border-transparent text-sm bg-stone-50/50"
+              placeholder="Search by participant name, group, or gift..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] focus:border-transparent text-sm bg-stone-50/50 text-stone-900"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-600 cursor-pointer"
               >
                 Clear
               </button>
@@ -114,14 +126,53 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 
           <button
             onClick={onOpenSubmitWishlist}
-            className="w-full sm:w-auto px-4 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-4 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <Gift className="w-4 h-4" />
             <span>Submit or Edit My Wishlist</span>
           </button>
         </div>
 
-        {/* Family Group Filter Pills */}
+        {/* Middle Row: Submission Status Filters */}
+        <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
+            Status:
+          </span>
+          <button
+            onClick={() => setStatusFilter('all')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              statusFilter === 'all'
+                ? 'bg-stone-900 text-white shadow-xs'
+                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+            }`}
+          >
+            All Members ({totalParticipants})
+          </button>
+          <button
+            onClick={() => setStatusFilter('submitted')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              statusFilter === 'submitted'
+                ? 'bg-[#0f4c3a] text-white shadow-xs'
+                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Submitted ({submittedCount})</span>
+          </button>
+          <button
+            onClick={() => setStatusFilter('unsubmitted')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              statusFilter === 'unsubmitted'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Waiting for Wishlist ({unsubmittedCount})</span>
+          </button>
+        </div>
+
+        {/* Bottom Row: Family Group Filter Pills */}
         <div className="border-t border-stone-100 pt-3">
           <div className="flex items-center gap-2 mb-2 text-xs font-bold text-stone-500 uppercase tracking-wider">
             <Filter className="w-3.5 h-3.5" />
@@ -130,29 +181,28 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => setSelectedGroup('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 selectedGroup === 'all'
                   ? 'bg-[#0f4c3a] text-white shadow-xs'
                   : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
               }`}
             >
-              All Groups ({catalogEntries.length})
+              All Groups ({participants.length})
             </button>
             {groups.map((group) => {
-              const countInGroup = catalogEntries.filter(
-                (e) => e.participant.groupId === group.id
-              ).length;
+              const inGroup = participants.filter((p) => p.groupId === group.id);
+              const submittedInGroup = inGroup.filter((p) => !!p.activeWishlist).length;
               return (
                 <button
                   key={group.id}
                   onClick={() => setSelectedGroup(group.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     selectedGroup === group.id
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                   }`}
                 >
-                  {group.name} ({countInGroup})
+                  {group.name} ({submittedInGroup}/{inGroup.length})
                 </button>
               );
             })}
@@ -160,53 +210,96 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         </div>
       </div>
 
-      {/* Grid of Wishlist Cards */}
-      {filteredEntries.length > 0 ? (
+      {/* Grid of Participant Cards (Both submitted wishlists and unsubmitted statuses) */}
+      {filteredParticipants.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {filteredEntries.map(({ participant, item }) => (
-            <GiftCard
-              key={`${participant.id}-${item.id}`}
-              participant={participant}
-              item={item}
-              onClick={() => setActiveModalData({ participant, item })}
-            />
-          ))}
+          {filteredParticipants.map((p) => {
+            // Case A: Participant has submitted a wishlist -> Display live GiftCard immediately
+            if (p.activeWishlist) {
+              return (
+                <GiftCard
+                  key={`${p.id}-${p.activeWishlist.id}`}
+                  participant={p}
+                  item={p.activeWishlist}
+                  onClick={() => setActiveModalData({ participant: p, item: p.activeWishlist! })}
+                />
+              );
+            }
+
+            // Case B: Participant has NOT submitted a wishlist yet -> Display clear unsubmitted status card
+            return (
+              <div
+                key={p.id}
+                className="bg-white rounded-2xl border border-dashed border-stone-300 hover:border-amber-400 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+              >
+                <div className="space-y-3">
+                  {/* Group Pill & Icon */}
+                  <div className="flex items-center justify-between">
+                    <span className="bg-stone-100 text-stone-700 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-stone-200">
+                      {p.groupName}
+                    </span>
+                    <div className="w-8 h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                  </div>
+
+                  {/* Participant Name */}
+                  <div>
+                    <h3 className="font-extrabold text-stone-900 text-lg leading-tight">
+                      {p.name}
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Official Family Exchange Member
+                    </p>
+                  </div>
+
+                  {/* Submission Status Badge */}
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 w-full justify-center">
+                    <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>Wishlist not submitted yet.</span>
+                  </div>
+
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    This participant has not submitted their gift request yet. Check back soon or remind them to submit their wishlist!
+                  </p>
+                </div>
+
+                {/* Direct Action for this participant */}
+                <button
+                  onClick={onOpenSubmitWishlist}
+                  className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer"
+                >
+                  <Gift className="w-3.5 h-3.5 text-[#991b1b]" />
+                  <span>Are you {p.name}? Submit here &rarr;</span>
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : (
         /* Empty State */
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-stone-300 space-y-4 max-w-md mx-auto">
           <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
-            {catalogEntries.length === 0 ? <Gift className="w-8 h-8" /> : <AlertCircle className="w-8 h-8" />}
+            <AlertCircle className="w-8 h-8" />
           </div>
           <div>
             <h3 className="text-lg font-bold text-stone-800">
-              {catalogEntries.length === 0 ? 'The 2026 Gift Exchange is Ready!' : 'No Wishlists Found'}
+              No Participants Found
             </h3>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-              {catalogEntries.length === 0
-                ? 'No family wishlists have been submitted and approved yet. If you are a registered participant, click "Submit or Edit My Wishlist" above to make your request!'
-                : 'No approved wishlists matched your current search or group filter. Try adjusting your query.'}
+              No participants matched your current search query or group filter. Try adjusting or clearing your filters.
             </p>
           </div>
-          {catalogEntries.length > 0 ? (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedGroup('all');
-              }}
-              className="px-4 py-2 bg-stone-800 text-white rounded-lg text-xs font-semibold hover:bg-stone-900 transition-colors"
-            >
-              Reset Filters
-            </button>
-          ) : (
-            <button
-              onClick={onOpenSubmitWishlist}
-              className="px-5 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white rounded-xl text-xs font-bold transition-all shadow-sm inline-flex items-center gap-2"
-            >
-              <Gift className="w-4 h-4" />
-              <span>Submit My Wishlist</span>
-            </button>
-          )}
+          <button
+            onClick={() => {
+              setSearchQuery('');
+              setSelectedGroup('all');
+              setStatusFilter('all');
+            }}
+            className="px-4 py-2 bg-stone-800 text-white rounded-lg text-xs font-semibold hover:bg-stone-900 transition-colors cursor-pointer"
+          >
+            Reset Filters
+          </button>
         </div>
       )}
 

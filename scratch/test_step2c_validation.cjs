@@ -78,20 +78,31 @@ function validateAndSanitize(input) {
   if (qty > 100) {
     return { isValid: false, error: 'Quantity cannot exceed 100 units.' };
   }
-  const rawSpecifications = input.specifications?.trim();
-  if (rawSpecifications && rawSpecifications.length > 500) {
+
+  // Required Detail Fields
+  if (!input.specifications || typeof input.specifications !== 'string' || !input.specifications.trim()) {
+    return { isValid: false, error: 'Technical specifications are required. Enter specific details or "N/A" if none.' };
+  }
+  const rawSpecifications = input.specifications.trim();
+  if (rawSpecifications.length > 500) {
     return { isValid: false, error: 'Specifications must be 500 characters or less.' };
   }
   const specifications = normalizeOptionalText(rawSpecifications);
 
-  const rawProcurementSource = input.procurementSource?.trim();
-  if (rawProcurementSource && rawProcurementSource.length > 500) {
+  if (!input.procurementSource || typeof input.procurementSource !== 'string' || !input.procurementSource.trim()) {
+    return { isValid: false, error: 'Procurement source is required. Enter a store, link, or "N/A" if none.' };
+  }
+  const rawProcurementSource = input.procurementSource.trim();
+  if (rawProcurementSource.length > 500) {
     return { isValid: false, error: 'Procurement source must be 500 characters or less.' };
   }
   const procurementSource = normalizeOptionalText(rawProcurementSource);
 
-  const rawNotes = input.notes?.trim();
-  if (rawNotes && rawNotes.length > 1000) {
+  if (!input.notes || typeof input.notes !== 'string' || !input.notes.trim()) {
+    return { isValid: false, error: 'Additional notes for buyer are required. Enter special instructions or "N/A" if none.' };
+  }
+  const rawNotes = input.notes.trim();
+  if (rawNotes.length > 1000) {
     return { isValid: false, error: 'Additional notes must be 1000 characters or less.' };
   }
   const notes = normalizeOptionalText(rawNotes);
@@ -295,6 +306,9 @@ async function runTests() {
     unitPrice: 600,
     quantity: 1,
     isSurprise: false,
+    specifications: 'Medium Roast',
+    procurementSource: 'Yardstick Coffee',
+    notes: 'Whole beans please',
     agreedToRules: true,
   };
 
@@ -351,6 +365,9 @@ async function runTests() {
     giftName: 'Fleece Blanket',
     unitPrice: 450,
     quantity: 1,
+    specifications: 'N/A',
+    procurementSource: 'N/A',
+    notes: 'N/A',
     agreedToRules: true,
   };
   // Simulate concurrent request that just inserted before our insert:
@@ -368,6 +385,9 @@ async function runTests() {
     giftName: 'Book',
     unitPrice: 400,
     quantity: 1,
+    specifications: 'N/A',
+    procurementSource: 'N/A',
+    notes: 'N/A',
     agreedToRules: true,
   };
   const t6 = await executeSubmitWishlist(unknownDbParticipant, db);
@@ -440,7 +460,16 @@ async function runTests() {
 
   const missingAgreement = validateAndSanitize({ ...baseInput, agreedToRules: false });
   assert.strictEqual(missingAgreement.isValid, false);
-  console.log('PASS 11: Required field validation (gift name, price, quantity, rules agreement) strictly preserved.');
+
+  const missingSpecs = validateAndSanitize({ ...baseInput, specifications: '   ' });
+  assert.strictEqual(missingSpecs.isValid, false);
+
+  const missingSource = validateAndSanitize({ ...baseInput, procurementSource: '' });
+  assert.strictEqual(missingSource.isValid, false);
+
+  const missingNotes = validateAndSanitize({ ...baseInput, notes: '  \n  ' });
+  assert.strictEqual(missingNotes.isValid, false);
+  console.log('PASS 11: Required field validation (gift name, price, quantity, rules agreement, specifications, procurementSource, notes) strictly preserved.');
 
   console.log('ALL STEP 2C.1 AUDIT TESTS PASSED SUCCESSFULLY.');
 }

@@ -22,6 +22,7 @@ import {
   ExistingWishlistSummary,
   SubmitWishlistInput,
 } from '../app/actions/wishlist';
+import { isGeneralPreference } from '../lib/utils/preference';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -72,12 +73,44 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const totalCost = isValidPrice ? parsedPrice * quantity : 0;
   const excess = isValidPrice ? Math.max(0, totalCost - 500) : 0;
 
-  // Handle Surprise Clause Toggle
+  // Handle Surprise Clause Toggle with "Kahit ano" stale details clearing
   const handleToggleSurprise = (checked: boolean) => {
     setIsSurprise(checked);
-    if (checked && (!giftName || giftName.trim() === '')) {
-      setGiftName('Surprise / Kahit Ano');
-      if (!unitPrice || unitPrice === '0') setUnitPrice('500');
+    if (checked) {
+      if (!giftName || giftName.trim() === '') {
+        setGiftName('Surprise / Kahit Ano');
+      }
+      if (!unitPrice || unitPrice === '0') {
+        setUnitPrice('500');
+      }
+      // When changing from a specific item to a general preference, clear stale item-specific details
+      if (existing && !isGeneralPreference(existing.giftName, existing.isSurprise)) {
+        setSpecifications('N/A');
+        setProcurementSource('N/A');
+        // Notes are preserved for funny or meaningful descriptions
+      }
+    }
+  };
+
+  // Handle Gift Name Change with "Kahit ano" detection
+  const handleGiftNameChange = (newName: string) => {
+    setGiftName(newName);
+    if (validationErrors.giftName) {
+      setValidationErrors((prev) => ({ ...prev, giftName: '' }));
+    }
+    // When changing to a general preference (e.g., "Kahit ano") from an existing specific item,
+    // clear previous item-specific details so stale info does not remain attached.
+    if (
+      isGeneralPreference(newName, isSurprise) &&
+      existing &&
+      !isGeneralPreference(existing.giftName, existing.isSurprise)
+    ) {
+      if (specifications === (existing.specifications ?? '')) {
+        setSpecifications('N/A');
+      }
+      if (procurementSource === (existing.procurementSource ?? '')) {
+        setProcurementSource('N/A');
+      }
     }
   };
 
@@ -95,6 +128,21 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
     if (quantity < 1) {
       errors.quantity = 'Quantity must be at least 1.';
+    }
+
+    if (!specifications.trim()) {
+      errors.specifications =
+        'Technical specifications are required. Enter specific details or "N/A" if none.';
+    }
+
+    if (!procurementSource.trim()) {
+      errors.procurementSource =
+        'Procurement source is required. Enter store name, online link, or "N/A" if none.';
+    }
+
+    if (!notes.trim()) {
+      errors.notes =
+        'Additional notes for buyer are required. Enter special instructions or "N/A" if none.';
     }
 
     if (!agreedToRules) {
@@ -355,14 +403,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </label>
           <input
             type="text"
+            required
             value={giftName}
             maxLength={150}
-            onChange={(e) => {
-              setGiftName(e.target.value);
-              if (validationErrors.giftName) {
-                setValidationErrors((prev) => ({ ...prev, giftName: '' }));
-              }
-            }}
+            onChange={(e) => handleGiftNameChange(e.target.value)}
             placeholder={
               isSurprise
                 ? 'e.g. Surprise (Coffee items / Cute socks / Desk gadgets)'
@@ -503,20 +547,33 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Technical Specifications <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+              Technical Specifications <span className="text-rose-600 font-bold">* Required</span>
             </label>
             <span className="text-[10px] text-stone-400">Color, Size, Dimensions, Material</span>
           </div>
           <input
             type="text"
+            required
             value={specifications}
             maxLength={500}
-            onChange={(e) => setSpecifications(e.target.value)}
+            onChange={(e) => {
+              setSpecifications(e.target.value);
+              if (validationErrors.specifications) {
+                setValidationErrors((prev) => ({ ...prev, specifications: '' }));
+              }
+            }}
             placeholder="e.g. Color: Navy Blue, Size: XL, 100% Cotton (or enter N/A)"
-            className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
+              validationErrors.specifications
+                ? 'border-rose-400 bg-rose-50/30'
+                : 'border-stone-300 bg-white'
+            }`}
           />
+          {validationErrors.specifications && (
+            <span className="text-xs text-rose-600 block">{validationErrors.specifications}</span>
+          )}
           <span className="text-[11px] text-stone-500 block">
-            Be precise if you have specific preferences. <strong>If you have no details to provide, enter N/A.</strong>
+            Required — Be precise if you have specific preferences. <strong>If you have no details to provide, enter N/A.</strong>
           </span>
         </div>
 
@@ -524,20 +581,33 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Procurement Source <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+              Procurement Source <span className="text-rose-600 font-bold">* Required</span>
             </label>
             <span className="text-[10px] text-stone-400">Online Link or Physical Store</span>
           </div>
           <input
             type="text"
+            required
             value={procurementSource}
             maxLength={500}
-            onChange={(e) => setProcurementSource(e.target.value)}
+            onChange={(e) => {
+              setProcurementSource(e.target.value);
+              if (validationErrors.procurementSource) {
+                setValidationErrors((prev) => ({ ...prev, procurementSource: '' }));
+              }
+            }}
             placeholder="e.g. Shopee, Lazada, TikTok Shop, SM Megamall (or enter N/A)"
-            className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
+              validationErrors.procurementSource
+                ? 'border-rose-400 bg-rose-50/30'
+                : 'border-stone-300 bg-white'
+            }`}
           />
+          {validationErrors.procurementSource && (
+            <span className="text-xs text-rose-600 block">{validationErrors.procurementSource}</span>
+          )}
           <span className="text-[11px] text-stone-500 block">
-            Where can your Secret Santa find this item? <strong>If you have no details to provide, enter N/A.</strong>
+            Required — Where can your Secret Santa find this item? <strong>If you have no details to provide, enter N/A.</strong>
           </span>
         </div>
 
@@ -545,19 +615,32 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Additional Notes for Buyer <span className="text-stone-400 font-normal lowercase">(Optional)</span>
+              Additional Notes for Buyer <span className="text-rose-600 font-bold">* Required</span>
             </label>
           </div>
           <textarea
             rows={3}
+            required
             value={notes}
             maxLength={1000}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => {
+              setNotes(e.target.value);
+              if (validationErrors.notes) {
+                setValidationErrors((prev) => ({ ...prev, notes: '' }));
+              }
+            }}
             placeholder="e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (or enter N/A)"
-            className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
+              validationErrors.notes
+                ? 'border-rose-400 bg-rose-50/30'
+                : 'border-stone-300 bg-white'
+            }`}
           />
+          {validationErrors.notes && (
+            <span className="text-xs text-rose-600 block">{validationErrors.notes}</span>
+          )}
           <span className="text-[11px] text-stone-500 block">
-            Any other instructions or alternatives. <strong>If you have no details to provide, enter N/A.</strong>
+            Required — Any special instructions, funny descriptions, or preferences. <strong>If you have no details to provide, enter N/A.</strong>
           </span>
         </div>
 
