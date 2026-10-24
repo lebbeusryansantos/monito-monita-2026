@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Gift,
   Sparkles,
@@ -12,8 +12,16 @@ import {
   ArrowLeft,
   Clock,
   RotateCcw,
+  Loader2,
+  Info,
+  X,
 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
+import {
+  submitWishlistAction,
+  ExistingWishlistSummary,
+  SubmitWishlistInput,
+} from '../app/actions/wishlist';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -46,9 +54,15 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
 
   // UI state
-  const [submittedFeedback, setSubmittedFeedback] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [agreedToRules, setAgreedToRules] = useState<boolean>(false);
   const [validationErrors, setValidationErrors] = useState<{ [key: string]: string }>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [pendingOverwrite, setPendingOverwrite] = useState<ExistingWishlistSummary | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    type: 'database' | 'mock';
+    message: string;
+  } | null>(null);
 
   // Calculations per README formula:
   // Total cost = unit price * quantity
@@ -67,7 +81,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     }
   };
 
-  // Validation
+  // Local Validation before calling server action
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
 
@@ -91,31 +105,136 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const buildPayload = (
+    confirmOverwrite = false,
+    expectedWishlistId?: string
+  ): SubmitWishlistInput => ({
+    participantId: participant.id,
+    giftName: giftName.trim(),
+    unitPrice: parsedPrice,
+    quantity,
+    isSurprise,
+    specifications: specifications.trim() || undefined,
+    procurementSource: procurementSource.trim() || undefined,
+    imageUrl: imageUrl.trim() || undefined,
+    notes: notes.trim() || undefined,
+    agreedToRules,
+    confirmOverwrite,
+    expectedWishlistId,
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
-    const updatedItem: WishlistItem = {
-      id: existing?.id ?? `w-${participant.id}-${Date.now()}`,
-      participantId: participant.id,
-      giftName: giftName.trim(),
-      unitPrice: parsedPrice,
-      quantity,
-      totalCost,
-      excess,
-      isSurprise,
-      specifications: specifications.trim() || undefined,
-      procurementSource: procurementSource.trim() || undefined,
-      imageUrl: imageUrl.trim() || undefined,
-      notes: notes.trim() || undefined,
-      status: 'approved', // Directly published to the family catalog!
-      submittedAt: new Date().toISOString(),
-      previousApprovedVersion: undefined,
-    };
+    setServerError(null);
+    setStatusFeedback(null);
+    setIsSubmitting(true);
 
-    onSaveWishlist(updatedItem);
-    setSubmittedFeedback(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+      const payload = buildPayload(false);
+      const result = await submitWishlistAction(payload);
+
+      if (!result.success) {
+        if (result.code === 'REQUIRES_OVERWRITE_CONFIRMATION') {
+          // Open overwrite confirmation modal
+          setPendingOverwrite(result.existingWishlist);
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (result.code === 'UNCONFIGURED' && result.isMockFallback) {
+          // Fallback to local in-memory component state update
+          const fallbackItem: WishlistItem = {
+            id: existing?.id ?? `w-${participant.id}-${Date.now()}`,
+            participantId: participant.id,
+            giftName: giftName.trim(),
+            unitPrice: parsedPrice,
+            quantity,
+            totalCost,
+            excess,
+            isSurprise,
+            specifications: specifications.trim() || undefined,
+            procurementSource: procurementSource.trim() || undefined,
+            imageUrl: imageUrl.trim() || undefined,
+            notes: notes.trim() || undefined,
+            status: 'approved',
+            submittedAt: new Date().toISOString(),
+          };
+          onSaveWishlist(fallbackItem);
+          setStatusFeedback({
+            type: 'mock',
+            message:
+              'Temporary In-Memory Preview: Your submission has been updated in this browser tab\'s local component state. Because Supabase database credentials are not configured in this environment, this entry will disappear if you refresh the page.',
+          });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setIsSubmitting(false);
+          return;
+        }
+
+        // Other validation or database error
+        setServerError(result.message);
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Success confirmed by Supabase database write
+      onSaveWishlist(result.item);
+      setStatusFeedback({
+        type: 'database',
+        message: result.message,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
+      setServerError(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // User explicitly confirmed overwrite from the dialog
+  const handleConfirmOverwrite = async () => {
+    if (!pendingOverwrite) return;
+    setServerError(null);
+    setIsSubmitting(true);
+
+    try {
+      // Optimistic Concurrency Control: pass the exact expectedWishlistId that was confirmed
+      const payload = buildPayload(true, pendingOverwrite.id);
+      const result = await submitWishlistAction(payload);
+
+      if (!result.success) {
+        if (result.code === 'STALE_OVERWRITE_ATTEMPT') {
+          setServerError(
+            `⚠️ Overwrite Cancelled: ${result.message}`
+          );
+          setPendingOverwrite(null);
+          setIsSubmitting(false);
+          return;
+        }
+
+        setServerError(result.message);
+        setPendingOverwrite(null);
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Overwrite confirmed and successfully written
+      onSaveWishlist(result.item);
+      setPendingOverwrite(null);
+      setStatusFeedback({
+        type: 'database',
+        message: result.message,
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update wishlist.';
+      setServerError(msg);
+      setPendingOverwrite(null);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -124,7 +243,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       <div className="flex items-center justify-between">
         <button
           onClick={onBackToCatalog}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white px-3 py-1.5 rounded-lg border border-stone-200 transition-colors shadow-2xs"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white px-3 py-1.5 rounded-lg border border-stone-200 transition-colors shadow-2xs cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to Family Catalog</span>
@@ -132,7 +251,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
         <button
           onClick={onLogout}
-          className="text-xs text-stone-500 hover:text-rose-700 underline"
+          className="text-xs text-stone-500 hover:text-rose-700 underline cursor-pointer"
         >
           Switch Participant (Sign Out)
         </button>
@@ -167,31 +286,42 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         </div>
       </div>
 
-      {/* Organizer Friendly Note (if any) */}
-      {existing?.rejectionReason && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+      {/* Server Error Alert Banner */}
+      {serverError && (
+        <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 text-xs text-rose-900 flex items-start gap-3 animate-in fade-in">
+          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <span className="font-bold text-amber-950 block">Organizer Friendly Note:</span>
-            <p className="leading-relaxed">{existing.rejectionReason}</p>
-            <p className="text-[11px] text-amber-700 font-medium pt-1">
-              Please review or adjust your details below.
-            </p>
+            <span className="font-bold text-rose-950 block">Submission Error</span>
+            <p className="leading-relaxed">{serverError}</p>
           </div>
         </div>
       )}
 
-      {/* Success Feedback Banner after submit */}
-      {submittedFeedback && (
-        <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-3 animate-in fade-in">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+      {/* Success Feedback Banner after confirmed write */}
+      {statusFeedback && (
+        <div
+          className={`rounded-2xl p-4 text-xs flex items-start gap-3 animate-in fade-in ${
+            statusFeedback.type === 'database'
+              ? 'bg-emerald-50 border border-emerald-300 text-emerald-900'
+              : 'bg-amber-50 border border-amber-300 text-amber-900'
+          }`}
+        >
+          {statusFeedback.type === 'database' ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          ) : (
+            <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          )}
           <div className="space-y-1">
-            <span className="font-bold text-emerald-950 block">
-              Wishlist Saved & Live in Family Catalog! 🎄
+            <span
+              className={`font-bold block ${
+                statusFeedback.type === 'database' ? 'text-emerald-950' : 'text-amber-950'
+              }`}
+            >
+              {statusFeedback.type === 'database'
+                ? 'Wishlist Saved to Database! 🎄'
+                : 'Local Session Saved (Database Unconfigured)'}
             </span>
-            <p className="leading-relaxed">
-              Your gift request has been published directly to the family catalog for everyone to see. You can update or change it anytime before the deadline.
-            </p>
+            <p className="leading-relaxed">{statusFeedback.message}</p>
           </div>
         </div>
       )}
@@ -232,6 +362,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <input
             type="text"
             value={giftName}
+            maxLength={150}
             onChange={(e) => {
               setGiftName(e.target.value);
               if (validationErrors.giftName) {
@@ -271,6 +402,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               <input
                 type="number"
                 min="0"
+                max="50000"
                 step="any"
                 value={unitPrice}
                 onChange={(e) => {
@@ -301,21 +433,22 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors"
+                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
               >
                 -
               </button>
               <input
                 type="number"
                 min="1"
+                max="100"
                 value={quantity}
-                onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                onChange={(e) => setQuantity(Math.max(1, Math.min(100, parseInt(e.target.value) || 1)))}
                 className="w-full text-center py-2 rounded-xl border border-stone-300 font-bold text-sm text-stone-900"
               />
               <button
                 type="button"
-                onClick={() => setQuantity((q) => q + 1)}
-                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors"
+                onClick={() => setQuantity((q) => Math.min(100, q + 1))}
+                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
               >
                 +
               </button>
@@ -380,6 +513,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <input
             type="text"
             value={specifications}
+            maxLength={500}
             onChange={(e) => setSpecifications(e.target.value)}
             placeholder="e.g. Color: Navy Blue, Size: XL, 100% Cotton"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
@@ -397,6 +531,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <input
             type="text"
             value={procurementSource}
+            maxLength={500}
             onChange={(e) => setProcurementSource(e.target.value)}
             placeholder="e.g. https://shopee.ph/... or SM Megamall / Watsons"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
@@ -411,8 +546,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <input
             type="url"
             value={imageUrl}
+            maxLength={1000}
             onChange={(e) => setImageUrl(e.target.value)}
-            placeholder="Paste direct image link (e.g. from Shopee/Lazada or Unsplash)"
+            placeholder="Paste direct image link (e.g. https://...)"
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
           />
           {imageUrl && (
@@ -438,6 +574,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <textarea
             rows={3}
             value={notes}
+            maxLength={1000}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="e.g. Any color except yellow is fine, please don't wrap in plastic, etc."
             className="w-full px-4 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
@@ -509,18 +646,101 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </span>
           <button
             type="submit"
-            disabled={!agreedToRules}
+            disabled={!agreedToRules || isSubmitting}
             className={`w-full sm:w-auto px-6 py-3 font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${
-              agreedToRules
+              agreedToRules && !isSubmitting
                 ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white cursor-pointer hover:shadow-lg'
                 : 'bg-stone-200 text-stone-400 cursor-not-allowed opacity-75'
             }`}
           >
-            <Gift className="w-4 h-4 text-amber-300" />
-            <span>{existing ? 'Update & Save Wishlist' : 'Save & Share My Wishlist'}</span>
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 text-amber-300 animate-spin" />
+                <span>Saving to Catalog...</span>
+              </>
+            ) : (
+              <>
+                <Gift className="w-4 h-4 text-amber-300" />
+                <span>{existing ? 'Update & Save Wishlist' : 'Save & Share My Wishlist'}</span>
+              </>
+            )}
           </button>
         </div>
       </form>
+
+      {/* OVERWRITE CONFIRMATION MODAL (Accidental-Edit Safeguard) */}
+      {pendingOverwrite && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-2 text-amber-800 font-bold text-sm">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <span>Wishlist Already Registered</span>
+              </div>
+              <button
+                onClick={() => setPendingOverwrite(null)}
+                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2 text-xs text-stone-800">
+              <p className="font-semibold text-stone-900">
+                A wishlist is already on record for <strong>{participant.name}</strong>:
+              </p>
+              <div className="bg-white/80 p-3 rounded-xl border border-amber-200 space-y-1">
+                <div className="text-xs font-bold text-stone-900 flex items-center justify-between">
+                  <span>🎁 {pendingOverwrite.giftName}</span>
+                  <span className="text-stone-600 font-mono">
+                    ₱{pendingOverwrite.totalCost.toLocaleString()}
+                  </span>
+                </div>
+                <div className="text-[11px] text-stone-500">
+                  Registered: {new Date(pendingOverwrite.submittedAt).toLocaleDateString()} at{' '}
+                  {new Date(pendingOverwrite.submittedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Are you sure you are <strong>{participant.name}</strong> and intend to replace your previously recorded wishlist with this new one?
+            </p>
+            <p className="text-[11px] text-stone-400 italic">
+              Note: This safeguard prevents accidental edits under the family honor system.
+            </p>
+
+            <div className="pt-2 flex flex-col sm:flex-row gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setPendingOverwrite(null)}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-semibold text-xs hover:bg-stone-50 cursor-pointer"
+              >
+                Cancel / Keep Existing
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmOverwrite}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 rounded-xl bg-[#991b1b] hover:bg-[#7f1d1d] text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Replacing...</span>
+                  </>
+                ) : (
+                  <span>Yes, Replace My Wishlist</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

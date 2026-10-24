@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ShieldCheck,
   CheckCircle2,
   XCircle,
   Clock,
   Lock,
+  Unlock,
   Eye,
   AlertCircle,
   Calendar,
@@ -15,8 +16,20 @@ import {
   ExternalLink,
   RotateCcw,
   Sparkles,
+  LogOut,
+  Key,
+  Loader2,
 } from 'lucide-react';
-import { Participant, WishlistItem } from '../types';
+import { Participant } from '../types';
+import {
+  loginOrganizerAction,
+  logoutOrganizerAction,
+  getOrganizerSessionStatusAction,
+  getOrganizerAuditDataAction,
+  updateFulfillmentAction,
+  saveOrganizerNoteAction,
+  OrganizerAuditRecord,
+} from '../app/actions/organizer';
 
 interface OrganizerDashboardProps {
   participants: Participant[];
@@ -33,29 +46,461 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   onToggleFulfillment,
   onUpdatePickedBy,
 }) => {
+  // Session authentication state (null = checking initial session, false = locked, true = unlocked)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [passphraseInput, setPassphraseInput] = useState('');
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Dashboard content state
   const [activeSubTab, setActiveSubTab] = useState<'roster' | 'fulfillment' | 'settings'>('roster');
   const [rejectingParticipantId, setRejectingParticipantId] = useState<string | null>(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState<string>('');
   const [searchFilter, setSearchFilter] = useState<string>('');
 
-  // Segregate participants by status
-  const submittedParticipants = participants.filter((p) => !!p.activeWishlist);
-  const noSubmissionParticipants = participants.filter((p) => !p.activeWishlist);
+  // Live confidential records from server-side query
+  const [auditRecords, setAuditRecords] = useState<OrganizerAuditRecord[]>([]);
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+  const [isMockFallback, setIsMockFallback] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  // Total excess calculated across all submitted wishlists
-  const totalApprovedExcess = submittedParticipants.reduce(
-    (sum, p) => sum + (p.activeWishlist?.excess ?? 0),
-    0
-  );
+  // Controlled donor input and asynchronous save states (Fix 1)
+  const [donorSaveStatus, setDonorSaveStatus] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({});
+  const [donorSaveError, setDonorSaveError] = useState<Record<string, string>>({});
+  const donorLastSaved = useRef<Record<string, string>>({});
+  const donorRequestId = useRef<Record<string, number>>({});
 
-  const handleConfirmReject = (participantId: string) => {
-    onRejectWishlist(
-      participantId,
-      rejectionReasonInput.trim() || 'Please check specifications, pricing, or product link.'
+  // Convert props participants into fallback records if Supabase is unconfigured
+  const buildFallbackRecords = useCallback((): OrganizerAuditRecord[] => {
+    return participants.map((p) => ({
+      participantId: p.id,
+      name: p.name,
+      groupId: p.groupId,
+      groupName: p.groupName,
+      wishlist: p.activeWishlist
+        ? {
+            id: p.activeWishlist.id,
+            giftName: p.activeWishlist.giftName,
+            unitPrice: p.activeWishlist.unitPrice,
+            quantity: p.activeWishlist.quantity,
+            totalCost: p.activeWishlist.totalCost,
+            excess: p.activeWishlist.excess,
+            organizerNote: p.activeWishlist.rejectionReason,
+            status: p.activeWishlist.status,
+          }
+        : undefined,
+      fulfillment: {
+        grantedOnTheDay: p.fulfillment?.grantedOnTheDay ?? null,
+        pickedBy: p.fulfillment?.pickedBy || '',
+        notes: p.fulfillment?.notes,
+      },
+    }));
+  }, [participants]);
+
+  // Load confidential audit data from protected Server Action
+  const loadAuditData = useCallback(async () => {
+    setIsLoadingAudit(true);
+    setActionNotice(null);
+
+    const res = await getOrganizerAuditDataAction();
+
+    if (res.success) {
+      setAuditRecords(res.records);
+      setIsMockFallback(false);
+      const initialSaved: Record<string, string> = {};
+      res.records.forEach((r) => {
+        initialSaved[r.participantId] = r.fulfillment?.pickedBy || '';
+      });
+      donorLastSaved.current = initialSaved;
+    } else if (res.code === 'UNCONFIGURED') {
+      // In local dev without live database, fall back safely to props roster
+      const fallback = buildFallbackRecords();
+      setAuditRecords(fallback);
+      setIsMockFallback(true);
+      const initialSaved: Record<string, string> = {};
+      fallback.forEach((r) => {
+        initialSaved[r.participantId] = r.fulfillment?.pickedBy || '';
+      });
+      donorLastSaved.current = initialSaved;
+    } else if (res.code === 'UNAUTHORIZED') {
+      setIsAuthenticated(false);
+      setAuthError('Your organizer session has expired or is invalid. Please enter the passphrase again.');
+    } else {
+      console.warn('[OrganizerDashboard] Audit load warning:', res.message);
+      const fallback = buildFallbackRecords();
+      setAuditRecords(fallback);
+      setIsMockFallback(true);
+      const initialSaved: Record<string, string> = {};
+      fallback.forEach((r) => {
+        initialSaved[r.participantId] = r.fulfillment?.pickedBy || '';
+      });
+      donorLastSaved.current = initialSaved;
+    }
+
+    setIsLoadingAudit(false);
+  }, [buildFallbackRecords]);
+
+  // Check initial session status on mount
+  useEffect(() => {
+    let isMounted = true;
+
+    async function checkSession() {
+      try {
+        const { isAuthenticated: authed } = await getOrganizerSessionStatusAction();
+        if (!isMounted) return;
+
+        setIsAuthenticated(authed);
+        if (authed) {
+          await loadAuditData();
+        }
+      } catch {
+        if (isMounted) setIsAuthenticated(false);
+      }
+    }
+
+    checkSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loadAuditData]);
+
+  // Handle Passphrase Authentication
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passphraseInput.trim()) {
+      setAuthError('Please enter the organizer passphrase.');
+      return;
+    }
+
+    setIsAuthenticating(true);
+    setAuthError(null);
+
+    try {
+      const res = await loginOrganizerAction(passphraseInput);
+      if (res.success) {
+        setIsAuthenticated(true);
+        setPassphraseInput('');
+        await loadAuditData();
+      } else {
+        setAuthError(res.message);
+      }
+    } catch {
+      setAuthError('An unexpected authentication error occurred. Please try again.');
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  // Handle Organizer Logout / Lock
+  const handleLock = async () => {
+    try {
+      await logoutOrganizerAction();
+    } catch {
+      // ignore
+    }
+    setIsAuthenticated(false);
+    setAuditRecords([]);
+    setPassphraseInput('');
+    setAuthError(null);
+  };
+
+  // Handle Note Save (Friendly guidance)
+  const handleConfirmSaveNote = async (participantId: string) => {
+    const noteText = rejectionReasonInput.trim() || 'Please check specifications, pricing, or product link.';
+
+    // Optimistic UI update
+    setAuditRecords((prev) =>
+      prev.map((r) =>
+        r.participantId === participantId && r.wishlist
+          ? { ...r, wishlist: { ...r.wishlist, organizerNote: noteText } }
+          : r
+      )
     );
+
+    // Call parent handler for memory state
+    onRejectWishlist(participantId, noteText);
     setRejectingParticipantId(null);
     setRejectionReasonInput('');
+
+    // Persist via protected Server Action if not in mock fallback
+    if (!isMockFallback) {
+      const res = await saveOrganizerNoteAction({
+        participantId,
+        note: noteText,
+      });
+
+      if (!res.success && res.code === 'UNAUTHORIZED') {
+        setIsAuthenticated(false);
+        setAuthError('Session expired. Please unlock again to save changes.');
+      }
+    }
   };
+
+  // Handle Clear Note
+  const handleClearNote = async (participantId: string) => {
+    // Optimistic UI update
+    setAuditRecords((prev) =>
+      prev.map((r) =>
+        r.participantId === participantId && r.wishlist
+          ? { ...r, wishlist: { ...r.wishlist, organizerNote: undefined } }
+          : r
+      )
+    );
+
+    // Call parent handler
+    onApproveWishlist(participantId);
+
+    // Persist via protected Server Action if not in mock fallback
+    if (!isMockFallback) {
+      const res = await saveOrganizerNoteAction({
+        participantId,
+        note: null,
+      });
+
+      if (!res.success && res.code === 'UNAUTHORIZED') {
+        setIsAuthenticated(false);
+        setAuthError('Session expired. Please unlock again to save changes.');
+      }
+    }
+  };
+
+  // Handle Fulfillment Toggle on Revelation Day
+  const handleToggleFulfillmentStatus = async (participantId: string, currentStatus: boolean | null) => {
+    const nextStatus = currentStatus === true ? false : currentStatus === false ? null : true;
+
+    const currentRecord = auditRecords.find((r) => r.participantId === participantId);
+    const pickedBy = currentRecord?.fulfillment?.pickedBy || '';
+    const notes = currentRecord?.fulfillment?.notes;
+
+    // Optimistic UI update
+    setAuditRecords((prev) =>
+      prev.map((r) =>
+        r.participantId === participantId
+          ? {
+              ...r,
+              fulfillment: {
+                grantedOnTheDay: nextStatus,
+                pickedBy,
+                notes,
+              },
+            }
+          : r
+      )
+    );
+
+    // Call parent handler
+    if (nextStatus !== null) {
+      onToggleFulfillment(participantId, nextStatus);
+    }
+
+    // Persist via protected Server Action
+    if (!isMockFallback) {
+      const res = await updateFulfillmentAction({
+        participantId,
+        grantedOnTheDay: nextStatus,
+        pickedBy,
+        notes,
+      });
+
+      if (!res.success && res.code === 'UNAUTHORIZED') {
+        setIsAuthenticated(false);
+        setAuthError('Session expired. Please unlock again to save changes.');
+      }
+    }
+  };
+
+  // Handle Secret Donor ("Picked By") local typing update (Fix 1)
+  const handleDonorChange = (participantId: string, value: string) => {
+    // 1. Update local state immediately for instant typing feedback
+    setAuditRecords((prev) =>
+      prev.map((r) =>
+        r.participantId === participantId
+          ? {
+              ...r,
+              fulfillment: {
+                grantedOnTheDay: r.fulfillment?.grantedOnTheDay ?? null,
+                pickedBy: value,
+                notes: r.fulfillment?.notes,
+              },
+            }
+          : r
+      )
+    );
+
+    // Call parent handler for memory sync
+    onUpdatePickedBy(participantId, value);
+
+    // Reset status to idle while user is actively typing
+    setDonorSaveStatus((prev) => (prev[participantId] && prev[participantId] !== 'idle' ? { ...prev, [participantId]: 'idle' } : prev));
+  };
+
+  // Handle Secret Donor ("Picked By") blur / explicit save (Fix 1)
+  const handleDonorBlur = async (participantId: string) => {
+    const currentRecord = auditRecords.find((r) => r.participantId === participantId);
+    const donorName = (currentRecord?.fulfillment?.pickedBy || '').trim();
+    const grantedOnTheDay = currentRecord?.fulfillment?.grantedOnTheDay ?? null;
+    const notes = currentRecord?.fulfillment?.notes;
+
+    // Skip network write if value has not changed since last successful write
+    if (donorName === (donorLastSaved.current[participantId] ?? '')) {
+      return;
+    }
+
+    // Monotonic request counter to prevent out-of-order race conditions
+    const reqId = (donorRequestId.current[participantId] || 0) + 1;
+    donorRequestId.current[participantId] = reqId;
+
+    setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'saving' }));
+    setDonorSaveError((prev) => ({ ...prev, [participantId]: '' }));
+
+    if (isMockFallback) {
+      // Local development preview: mark saved in memory
+      donorLastSaved.current[participantId] = donorName;
+      setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'saved' }));
+      setTimeout(() => {
+        if (donorRequestId.current[participantId] === reqId) {
+          setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'idle' }));
+        }
+      }, 2500);
+      return;
+    }
+
+    try {
+      const res = await updateFulfillmentAction({
+        participantId,
+        grantedOnTheDay,
+        pickedBy: donorName,
+        notes,
+      });
+
+      // Discard stale out-of-order response if newer request was dispatched
+      if (donorRequestId.current[participantId] !== reqId) {
+        return;
+      }
+
+      if (res.success) {
+        donorLastSaved.current[participantId] = donorName;
+        setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'saved' }));
+        setTimeout(() => {
+          if (donorRequestId.current[participantId] === reqId) {
+            setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'idle' }));
+          }
+        }, 2500);
+      } else {
+        if (res.code === 'UNAUTHORIZED') {
+          setIsAuthenticated(false);
+          setAuthError('Your organizer session has expired. Please unlock again to save changes.');
+        } else {
+          setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'error' }));
+          setDonorSaveError((prev) => ({ ...prev, [participantId]: res.message }));
+        }
+      }
+    } catch {
+      if (donorRequestId.current[participantId] === reqId) {
+        setDonorSaveStatus((prev) => ({ ...prev, [participantId]: 'error' }));
+        setDonorSaveError((prev) => ({ ...prev, [participantId]: 'Failed to save donor to database.' }));
+      }
+    }
+  };
+
+  // Display initial loading spinner while checking session
+  if (isAuthenticated === null) {
+    return (
+      <div className="min-h-[400px] flex flex-col items-center justify-center p-8 text-center space-y-3">
+        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+        <p className="text-stone-500 text-sm font-medium">
+          Verifying organizer session security...
+        </p>
+      </div>
+    );
+  }
+
+  // Display Passphrase Unlock Gate when not authenticated
+  if (!isAuthenticated) {
+    return (
+      <div className="max-w-md mx-auto my-8 sm:my-16 px-4">
+        <div className="bg-stone-900 text-white rounded-3xl p-7 sm:p-9 shadow-2xl border border-stone-800 space-y-6">
+          <div className="text-center space-y-2">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 mb-2">
+              <Lock className="w-7 h-7" />
+            </div>
+            <h2 className="text-2xl font-black tracking-tight font-sans text-white">
+              Organizer Control Center
+            </h2>
+            <p className="text-stone-400 text-xs sm:text-sm leading-relaxed">
+              Enter the head organizer passphrase to unlock confidential Revelation Day compliance, secret donor tracking, and fiscal audits.
+            </p>
+          </div>
+
+          <form onSubmit={handleUnlock} className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="organizer-passphrase"
+                className="block text-xs font-bold uppercase tracking-wider text-stone-300"
+              >
+                Organizer Passphrase
+              </label>
+              <div className="relative">
+                <Key className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  id="organizer-passphrase"
+                  type="password"
+                  value={passphraseInput}
+                  onChange={(e) => setPassphraseInput(e.target.value)}
+                  placeholder="Enter secret passphrase..."
+                  disabled={isAuthenticating}
+                  autoComplete="current-password"
+                  className="w-full pl-9 pr-4 py-2.5 bg-stone-800 border border-stone-700 rounded-xl text-white text-sm placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition"
+                />
+              </div>
+            </div>
+
+            {authError && (
+              <div className="flex items-start gap-2 bg-rose-950/60 border border-rose-800/80 text-rose-200 text-xs p-3 rounded-xl">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isAuthenticating}
+              className="w-full flex items-center justify-center gap-2 bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-800 text-white font-bold py-3 px-4 rounded-xl text-sm transition-colors shadow-md cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isAuthenticating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                  <span>Verifying Passphrase...</span>
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-4 h-4 text-amber-400" />
+                  <span>Unlock Control Center</span>
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className="pt-2 border-t border-stone-800/80 text-center">
+            <p className="text-stone-500 text-[11px] leading-relaxed">
+              🔒 <strong>Cryptographic Session Security:</strong> Access produces a signed, HTTP-only session cookie expiring in 4 hours. All privileged reads and writes are independently validated on the server.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Active records: prioritize live audit records, fallback to props roster
+  const displayRecords = auditRecords.length > 0 ? auditRecords : buildFallbackRecords();
+
+  const submittedRecords = displayRecords.filter((r) => !!r.wishlist);
+  const noSubmissionRecords = displayRecords.filter((r) => !r.wishlist);
+  const totalApprovedExcess = submittedRecords.reduce(
+    (sum, r) => sum + (r.wishlist?.excess ?? 0),
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -63,9 +508,15 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       <div className="bg-stone-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-stone-800 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-300 text-xs font-bold px-3 py-1 rounded-full border border-amber-500/30">
-              <ShieldCheck className="w-4 h-4 text-amber-400" />
-              <span>Head Organizer & Secretary Privilege</span>
+            <div className="inline-flex items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-300 text-xs font-bold px-3 py-1 rounded-full border border-amber-500/30">
+                <ShieldCheck className="w-4 h-4 text-amber-400" />
+                <span>Head Organizer & Secretary Privilege</span>
+              </div>
+              <span className="inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Signed Session Active
+              </span>
             </div>
             <h1 className="text-3xl font-black tracking-tight font-sans">
               Organizer Control Center
@@ -75,14 +526,53 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 bg-stone-800/80 px-4 py-2.5 rounded-xl border border-stone-700 text-xs">
-            <Calendar className="w-4 h-4 text-amber-400" />
-            <div>
-              <span className="text-stone-400 text-[10px] block uppercase font-bold">Planned Freeze</span>
-              <span className="font-bold text-stone-200">Dec 24, 2026 • 11:59 PM</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 bg-stone-800/80 px-4 py-2.5 rounded-xl border border-stone-700 text-xs">
+              <Calendar className="w-4 h-4 text-amber-400" />
+              <div>
+                <span className="text-stone-400 text-[10px] block uppercase font-bold">Planned Freeze</span>
+                <span className="font-bold text-stone-200">Dec 24, 2026 • 11:59 PM</span>
+              </div>
             </div>
+
+            <button
+              onClick={handleLock}
+              className="inline-flex items-center gap-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white px-3.5 py-2.5 rounded-xl border border-stone-700 text-xs font-bold transition-colors cursor-pointer"
+              title="Lock Organizer Dashboard and clear session cookie"
+            >
+              <LogOut className="w-4 h-4 text-amber-400" />
+              <span>Lock Dashboard</span>
+            </button>
           </div>
         </div>
+
+        {/* Action Notice Alert (e.g. note saving feedback/warnings) */}
+        {actionNotice && (
+          <div className="bg-amber-900/60 border border-amber-600/80 rounded-xl p-3 text-xs text-amber-100 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{actionNotice}</span>
+            </div>
+            <button
+              onClick={() => setActionNotice(null)}
+              className="text-amber-300 hover:text-white font-bold ml-2 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Development Diagnostic Banner if live database unconfigured */}
+        {isMockFallback && (
+          <div className="bg-amber-950/60 border border-amber-700/60 rounded-xl p-3 text-xs text-amber-200 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                <strong>Local Development Mode:</strong> Supabase server credentials are not configured. Dashboard is displaying the local 29-participant roster in mock state.
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* High Level Metrics Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
@@ -91,7 +581,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               Total Roster
             </span>
             <div className="text-2xl font-black text-white mt-1">
-              {participants.length}
+              {displayRecords.length}
             </div>
             <span className="text-[10px] text-stone-500">11 family groups</span>
           </div>
@@ -101,7 +591,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               Wishlists Shared
             </span>
             <div className="text-2xl font-black text-emerald-300 mt-1">
-              {submittedParticipants.length}
+              {submittedRecords.length}
             </div>
             <span className="text-[10px] text-emerald-200/60">Live in family catalog</span>
           </div>
@@ -111,7 +601,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               Awaiting Entry
             </span>
             <div className="text-2xl font-black text-amber-300 mt-1">
-              {noSubmissionParticipants.length}
+              {noSubmissionRecords.length}
             </div>
             <span className="text-[10px] text-amber-200/60">Pending family entry</span>
           </div>
@@ -132,22 +622,22 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       <div className="flex border-b border-stone-300 gap-2 overflow-x-auto pb-1 text-sm font-semibold">
         <button
           onClick={() => setActiveSubTab('roster')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
             activeSubTab === 'roster'
-              ? 'bg-white text-stone-900 border-t-2 border-[#0f4c3a] shadow-2xs'
+              ? 'bg-white text-stone-900 border-t-2 border-[#0f4c3a] shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
           <Gift className="w-4 h-4 text-emerald-700" />
           <span>Wishlist Roster & Monitor</span>
-          <span className="text-xs text-stone-400 font-normal">({participants.length})</span>
+          <span className="text-xs text-stone-400 font-normal">({displayRecords.length})</span>
         </button>
 
         <button
           onClick={() => setActiveSubTab('fulfillment')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
             activeSubTab === 'fulfillment'
-              ? 'bg-white text-stone-900 border-t-2 border-amber-600 shadow-2xs'
+              ? 'bg-white text-stone-900 border-t-2 border-amber-600 shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
@@ -160,9 +650,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
         <button
           onClick={() => setActiveSubTab('settings')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
             activeSubTab === 'settings'
-              ? 'bg-white text-stone-900 border-t-2 border-stone-800 shadow-2xs'
+              ? 'bg-white text-stone-900 border-t-2 border-stone-800 shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
@@ -171,12 +661,12 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         </button>
       </div>
 
-      {/* --- SUB TAB 2: FULL PARTICIPANT ROSTER --- */}
+      {/* --- SUB TAB 1: FULL PARTICIPANT ROSTER --- */}
       {activeSubTab === 'roster' && (
         <div className="bg-white rounded-2xl shadow-xs border border-[#e5ded3] overflow-hidden">
           <div className="p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-base font-bold text-stone-900">
-              Master Participant Roster ({participants.length} Total)
+              Master Participant Roster ({displayRecords.length} Total)
             </h2>
             <div className="relative w-full sm:w-64">
               <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -205,7 +695,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {participants
+                {displayRecords
                   .filter(
                     (p) =>
                       !searchFilter ||
@@ -213,9 +703,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                       p.groupName.toLowerCase().includes(searchFilter.toLowerCase())
                   )
                   .map((p, idx) => {
-                    const item = p.activeWishlist;
+                    const item = p.wishlist;
                     return (
-                      <tr key={p.id} className="hover:bg-stone-50 transition-colors">
+                      <tr key={p.participantId} className="hover:bg-stone-50 transition-colors">
                         <td className="py-3 px-4 font-mono text-stone-400">{idx + 1}</td>
                         <td className="py-3 px-4 font-bold text-stone-900">{p.name}</td>
                         <td className="py-3 px-4 text-stone-600">{p.groupName}</td>
@@ -255,13 +745,16 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           {item ? (
-                            item.rejectionReason ? (
+                            item.organizerNote ? (
                               <div className="space-y-1">
-                                <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 block text-[10px] max-w-xs truncate" title={item.rejectionReason}>
-                                  Note: {item.rejectionReason}
+                                <span
+                                  className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 block text-[10px] max-w-xs truncate"
+                                  title={item.organizerNote}
+                                >
+                                  Note: {item.organizerNote}
                                 </span>
                                 <button
-                                  onClick={() => onApproveWishlist(p.id)}
+                                  onClick={() => handleClearNote(p.participantId)}
                                   className="text-[10px] text-stone-500 hover:text-stone-800 underline cursor-pointer"
                                 >
                                   Clear note
@@ -270,7 +763,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                             ) : (
                               <button
                                 onClick={() => {
-                                  setRejectingParticipantId(p.id);
+                                  setRejectingParticipantId(p.participantId);
                                   setRejectionReasonInput('');
                                 }}
                                 className="text-[11px] text-stone-500 hover:text-amber-700 font-medium hover:underline cursor-pointer"
@@ -294,7 +787,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="p-4 bg-amber-50 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="flex-1 space-y-1">
                 <strong className="text-amber-950 font-bold block">
-                  Add Friendly Organizer Note for {participants.find((p) => p.id === rejectingParticipantId)?.name}:
+                  Add Friendly Organizer Note for{' '}
+                  {displayRecords.find((p) => p.participantId === rejectingParticipantId)?.name}:
                 </strong>
                 <input
                   type="text"
@@ -315,7 +809,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   Cancel
                 </button>
                 <button
-                  onClick={() => handleConfirmReject(rejectingParticipantId)}
+                  onClick={() => handleConfirmSaveNote(rejectingParticipantId)}
                   className="px-3 py-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white rounded-lg font-bold text-xs cursor-pointer"
                 >
                   Save Note
@@ -326,7 +820,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         </div>
       )}
 
-      {/* --- SUB TAB 3: CONFIDENTIAL FULFILLMENT TRACKER --- */}
+      {/* --- SUB TAB 2: CONFIDENTIAL FULFILLMENT TRACKER --- */}
       {activeSubTab === 'fulfillment' && (
         <div className="space-y-4">
           {/* Secret Security Banner */}
@@ -337,7 +831,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 🔒 CONFIDENTIAL — Revelation Day Audit & Secret Donor Register
               </strong>
               <p className="text-amber-100/80 leading-relaxed">
-                This table is strictly sequestered from the family catalog. It corresponds to the 2025 "GRANTED ON THE DAY ITSELF?" and "PICKED BY" tracking. Use this during the Dec 25 ceremony to audit gift handovers and record donors.
+                This table is strictly sequestered from the family catalog and requires organizer authorization. It corresponds to the 2025 "GRANTED ON THE DAY ITSELF?" and "PICKED BY" tracking. Use this during the Dec 25 ceremony to audit gift handovers and record donors.
               </p>
             </div>
           </div>
@@ -356,13 +850,13 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {participants.map((p) => {
-                    const item = p.activeWishlist;
+                  {displayRecords.map((p) => {
+                    const item = p.wishlist;
                     const f = p.fulfillment;
                     const isGranted = f?.grantedOnTheDay;
 
                     return (
-                      <tr key={p.id} className="hover:bg-amber-50/20 transition-colors">
+                      <tr key={p.participantId} className="hover:bg-amber-50/20 transition-colors">
                         <td className="py-3 px-4 font-bold text-stone-900">
                           {p.name}
                         </td>
@@ -374,8 +868,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <button
-                            onClick={() => onToggleFulfillment(p.id, !isGranted)}
-                            className={`px-2.5 py-1 rounded-full font-bold text-[11px] transition-colors border ${
+                            onClick={() =>
+                              handleToggleFulfillmentStatus(p.participantId, isGranted ?? null)
+                            }
+                            className={`px-2.5 py-1 rounded-full font-bold text-[11px] transition-colors border cursor-pointer ${
                               isGranted === true
                                 ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                 : isGranted === false
@@ -387,13 +883,37 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                           </button>
                         </td>
                         <td className="py-3 px-4">
-                          <input
-                            type="text"
-                            value={f?.pickedBy || ''}
-                            onChange={(e) => onUpdatePickedBy(p.id, e.target.value)}
-                            placeholder="Enter Donor..."
-                            className="px-2 py-1 border border-stone-300 rounded text-xs w-36 bg-white focus:ring-1 focus:ring-amber-500 font-semibold"
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={f?.pickedBy || ''}
+                              onChange={(e) => handleDonorChange(p.participantId, e.target.value)}
+                              onBlur={() => handleDonorBlur(p.participantId)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur();
+                                }
+                              }}
+                              placeholder="Enter Donor..."
+                              maxLength={100}
+                              className="px-2 py-1 border border-stone-300 rounded text-xs w-32 bg-white focus:ring-1 focus:ring-amber-500 font-semibold"
+                            />
+                            {donorSaveStatus[p.participantId] === 'saving' && (
+                              <span title="Saving donor to database...">
+                                <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin shrink-0" />
+                              </span>
+                            )}
+                            {donorSaveStatus[p.participantId] === 'saved' && (
+                              <span title="Saved to database">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              </span>
+                            )}
+                            {donorSaveStatus[p.participantId] === 'error' && (
+                              <span title={donorSaveError[p.participantId] || 'Save error'}>
+                                <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 cursor-help" />
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-[11px]">
                           {isGranted ? (
@@ -414,7 +934,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         </div>
       )}
 
-      {/* --- SUB TAB 4: 2026 RULES & CONFIG --- */}
+      {/* --- SUB TAB 3: 2026 RULES & CONFIG --- */}
       {activeSubTab === 'settings' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="bg-white rounded-2xl p-6 border border-[#e5ded3] shadow-xs space-y-4">

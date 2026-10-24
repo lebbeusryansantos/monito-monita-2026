@@ -1,0 +1,368 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import {
+  verifyOrganizerPassphrase,
+  createOrganizerSessionToken,
+  setOrganizerSessionCookie,
+  clearOrganizerSessionCookie,
+  getOrganizerAuthSession,
+} from '../../lib/auth/organizer';
+import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
+
+// Official 29 Registered Participants Set
+const VALID_PARTICIPANT_IDS = new Set([
+  'p-ryan', 'p-aries', 'p-maribel', 'p-arianne',
+  'p-ian', 'p-arnel', 'p-edna', 'p-ira',
+  'p-aren', 'p-luisa',
+  'p-john-mark', 'p-maine',
+  'p-almer', 'p-may',
+  'p-iggy', 'p-diane',
+  'p-jun', 'p-tess', 'p-yha-nho', 'p-yhee-nha',
+  'p-rj', 'p-yheen-yan', 'p-az',
+  'p-yhee-nho', 'p-jean',
+  'p-marit', 'p-roel',
+  'p-lorenz', 'p-hazel'
+]);
+
+export interface OrganizerAuditRecord {
+  participantId: string;
+  name: string;
+  groupId: string;
+  groupName: string;
+  wishlist?: {
+    id: string;
+    giftName: string;
+    unitPrice: number;
+    quantity: number;
+    totalCost: number;
+    excess: number;
+    organizerNote?: string;
+    status: string;
+  };
+  fulfillment?: {
+    grantedOnTheDay: boolean | null;
+    pickedBy: string;
+    notes?: string;
+  };
+}
+
+export interface UpdateFulfillmentInput {
+  participantId: string;
+  grantedOnTheDay: boolean | null;
+  pickedBy?: string;
+  notes?: string;
+}
+
+export interface SaveOrganizerNoteInput {
+  participantId: string;
+  note: string | null;
+}
+
+/**
+ * Server Action: Authenticates an organizer with the server-side passphrase.
+ * On success, issues a cryptographically signed, expiring HTTP-only session cookie.
+ */
+export async function loginOrganizerAction(
+  passphrase: string
+): Promise<{ success: true } | { success: false; message: string }> {
+  if (!passphrase || typeof passphrase !== 'string') {
+    return { success: false, message: 'Organizer passphrase is required.' };
+  }
+
+  const isValid = verifyOrganizerPassphrase(passphrase);
+  if (!isValid) {
+    return { success: false, message: 'Invalid organizer passphrase.' };
+  }
+
+  const token = createOrganizerSessionToken();
+  if (!token) {
+    return {
+      success: false,
+      message: 'Server session signing is not configured. Please contact administrator.',
+    };
+  }
+
+  await setOrganizerSessionCookie(token);
+  return { success: true };
+}
+
+/**
+ * Server Action: Logs out the organizer by clearing the session cookie.
+ */
+export async function logoutOrganizerAction(): Promise<{ success: true }> {
+  await clearOrganizerSessionCookie();
+  return { success: true };
+}
+
+/**
+ * Server Action: Checks if the current request has an active, valid organizer session.
+ */
+export async function getOrganizerSessionStatusAction(): Promise<{ isAuthenticated: boolean }> {
+  const auth = await getOrganizerAuthSession();
+  return { isAuthenticated: auth.isAuthorized };
+}
+
+/**
+ * Server Action: Retrieves confidential Revelation Day audit data.
+ * STRICTLY PROTECTED: Independent session verification check.
+ */
+export async function getOrganizerAuditDataAction(): Promise<
+  | { success: true; records: OrganizerAuditRecord[] }
+  | { success: false; code: 'UNAUTHORIZED' | 'UNCONFIGURED' | 'DATABASE_ERROR'; message: string }
+> {
+  // Authorization Boundary Check
+  const auth = await getOrganizerAuthSession();
+  if (!auth.isAuthorized) {
+    return {
+      success: false,
+      code: 'UNAUTHORIZED',
+      message: 'Unauthorized. An active organizer session is required.',
+    };
+  }
+
+  if (!isSupabaseServerConfigured) {
+    return {
+      success: false,
+      code: 'UNCONFIGURED',
+      message: 'Supabase database credentials are not configured in this environment.',
+    };
+  }
+
+  const client = getSupabaseServerClient();
+  if (!client) {
+    return {
+      success: false,
+      code: 'UNCONFIGURED',
+      message: 'Server database client could not be initialized.',
+    };
+  }
+
+  try {
+    // 1. Fetch all participants with their family groups
+    const { data: participantsData, error: pError } = await client
+      .from('participants')
+      .select('id, name, family_group_id, display_order, family_groups(name)')
+      .order('display_order', { ascending: true });
+
+    if (pError || !participantsData) {
+      console.error('[Organizer Action Error] Failed to fetch participants:', pError?.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load participants.' };
+    }
+
+    // 2. Fetch all wishlists (including organizer_note)
+    const { data: wishlistsData, error: wError } = await client
+      .from('wishlists')
+      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, organizer_note, status');
+
+    if (wError) {
+      console.error('[Organizer Action Error] Failed to fetch wishlists:', wError.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load wishlists.' };
+    }
+
+    // 3. Fetch confidential fulfillments
+    const { data: fulfillmentsData, error: fError } = await client
+      .from('fulfillments')
+      .select('id, participant_id, granted_on_the_day, picked_by, notes');
+
+    if (fError) {
+      console.error('[Organizer Action Error] Failed to fetch fulfillments:', fError.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load fulfillments.' };
+    }
+
+    const wishlistMap = new Map();
+    (wishlistsData || []).forEach((w) => wishlistMap.set(w.participant_id, w));
+
+    const fulfillmentMap = new Map();
+    (fulfillmentsData || []).forEach((f) => fulfillmentMap.set(f.participant_id, f));
+
+    const records: OrganizerAuditRecord[] = participantsData.map((p) => {
+      const w = wishlistMap.get(p.id);
+      const f = fulfillmentMap.get(p.id);
+      const groupObj = Array.isArray(p.family_groups) ? p.family_groups[0] : p.family_groups;
+      const groupName = groupObj?.name || p.family_group_id;
+
+      return {
+        participantId: p.id,
+        name: p.name,
+        groupId: p.family_group_id,
+        groupName,
+        wishlist: w
+          ? {
+              id: w.id,
+              giftName: w.gift_name,
+              unitPrice: Number(w.unit_price),
+              quantity: Number(w.quantity),
+              totalCost: Number(w.total_cost),
+              excess: Number(w.excess),
+              organizerNote: w.organizer_note || undefined,
+              status: w.status,
+            }
+          : undefined,
+        fulfillment: {
+          grantedOnTheDay: f ? f.granted_on_the_day : null,
+          pickedBy: f?.picked_by || '',
+          notes: f?.notes || undefined,
+        },
+      };
+    });
+
+    return { success: true, records };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Organizer Action Error] Unexpected failure:', msg);
+    return { success: false, code: 'DATABASE_ERROR', message: 'An unexpected database error occurred.' };
+  }
+}
+
+/**
+ * Server Action: Updates a participant's confidential fulfillment record on Revelation Day.
+ * STRICTLY PROTECTED: Independent session verification check.
+ */
+export async function updateFulfillmentAction(
+  input: UpdateFulfillmentInput
+): Promise<
+  | { success: true; fulfillment: { grantedOnTheDay: boolean | null; pickedBy: string; notes?: string } }
+  | { success: false; code: 'UNAUTHORIZED' | 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'DATABASE_ERROR'; message: string }
+> {
+  // Authorization Boundary Check
+  const auth = await getOrganizerAuthSession();
+  if (!auth.isAuthorized) {
+    return { success: false, code: 'UNAUTHORIZED', message: 'Unauthorized. An active organizer session is required.' };
+  }
+
+  // Validation
+  if (!input.participantId || !VALID_PARTICIPANT_IDS.has(input.participantId.trim())) {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Invalid participant identifier.' };
+  }
+
+  const cleanParticipantId = input.participantId.trim();
+  const pickedBy = input.pickedBy?.trim() || '';
+  if (pickedBy.length > 100) {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Donor name must be 100 characters or less.' };
+  }
+
+  const notes = input.notes?.trim() || null;
+  if (notes && notes.length > 500) {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Notes must be 500 characters or less.' };
+  }
+
+  if (input.grantedOnTheDay !== null && typeof input.grantedOnTheDay !== 'boolean') {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Fulfillment status must be true, false, or null.' };
+  }
+
+  if (!isSupabaseServerConfigured) {
+    return { success: false, code: 'UNCONFIGURED', message: 'Database credentials not configured.' };
+  }
+
+  const client = getSupabaseServerClient();
+  if (!client) {
+    return { success: false, code: 'UNCONFIGURED', message: 'Database client could not be initialized.' };
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const { data: updated, error } = await client
+      .from('fulfillments')
+      .upsert(
+        {
+          participant_id: cleanParticipantId,
+          granted_on_the_day: input.grantedOnTheDay,
+          picked_by: pickedBy,
+          notes,
+          updated_at: now,
+        },
+        { onConflict: 'participant_id' }
+      )
+      .select('granted_on_the_day, picked_by, notes')
+      .single();
+
+    if (error || !updated) {
+      console.error('[Organizer Action Error] Failed to update fulfillment:', error?.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to update fulfillment record.' };
+    }
+
+    revalidatePath('/');
+    return {
+      success: true,
+      fulfillment: {
+        grantedOnTheDay: updated.granted_on_the_day,
+        pickedBy: updated.picked_by || '',
+        notes: updated.notes || undefined,
+      },
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Organizer Action Error] Unexpected fulfillment error:', msg);
+    return { success: false, code: 'DATABASE_ERROR', message: 'An unexpected database error occurred.' };
+  }
+}
+
+/**
+ * Server Action: Attaches or clears an organizer friendly guidance note on a participant's wishlist.
+ * STRICTLY PROTECTED: Independent session verification check.
+ */
+export async function saveOrganizerNoteAction(
+  input: SaveOrganizerNoteInput
+): Promise<
+  | { success: true; organizerNote: string | null }
+  | { success: false; code: 'UNAUTHORIZED' | 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'DATABASE_ERROR' | 'NO_WISHLIST_FOUND'; message: string }
+> {
+  // Authorization Boundary Check
+  const auth = await getOrganizerAuthSession();
+  if (!auth.isAuthorized) {
+    return { success: false, code: 'UNAUTHORIZED', message: 'Unauthorized. An active organizer session is required.' };
+  }
+
+  // Validation
+  if (!input.participantId || !VALID_PARTICIPANT_IDS.has(input.participantId.trim())) {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Invalid participant identifier.' };
+  }
+
+  const cleanParticipantId = input.participantId.trim();
+  const note = input.note?.trim() || null;
+  if (note && note.length > 500) {
+    return { success: false, code: 'VALIDATION_ERROR', message: 'Organizer note must be 500 characters or less.' };
+  }
+
+  if (!isSupabaseServerConfigured) {
+    return { success: false, code: 'UNCONFIGURED', message: 'Database credentials not configured.' };
+  }
+
+  const client = getSupabaseServerClient();
+  if (!client) {
+    return { success: false, code: 'UNCONFIGURED', message: 'Database client could not be initialized.' };
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const { data: updatedRows, error } = await client
+      .from('wishlists')
+      .update({
+        organizer_note: note,
+        updated_at: now,
+      })
+      .eq('participant_id', cleanParticipantId)
+      .select('id, participant_id');
+
+    if (error) {
+      console.error('[Organizer Action Error] Failed to update organizer note:', error.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to update organizer note.' };
+    }
+
+    if (!updatedRows || updatedRows.length === 0) {
+      return {
+        success: false,
+        code: 'NO_WISHLIST_FOUND',
+        message: 'No active wishlist exists for this participant. A wishlist must be submitted before adding organizer notes.',
+      };
+    }
+
+    revalidatePath('/');
+    return { success: true, organizerNote: note };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Organizer Action Error] Unexpected note error:', msg);
+    return { success: false, code: 'DATABASE_ERROR', message: 'An unexpected database error occurred.' };
+  }
+}
