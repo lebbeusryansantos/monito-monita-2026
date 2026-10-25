@@ -179,7 +179,7 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
   },
   {
     id: 'p-yheen-yan',
-    name: 'Yheen-Yan',
+    name: 'Yheen-yhan',
     groupId: 'bacol',
     groupName: 'Villanueva-Bacol',
     pin: '1234',

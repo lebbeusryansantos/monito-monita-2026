@@ -64,7 +64,7 @@ VALUES
 
     -- GRP H: Villanueva-Bacol (3)
     ('p-rj',         'RJ',         'bacol',             21),
-    ('p-yheen-yan',  'Yheen-Yan',  'bacol',             22),
+    ('p-yheen-yan',  'Yheen-yhan', 'bacol',             22),
     ('p-az',         'AZ',         'bacol',             23),
 
     -- GRP I: Egot-Villanueva Family (2)
