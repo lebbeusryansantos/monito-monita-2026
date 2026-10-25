@@ -59,6 +59,26 @@ export interface SaveOrganizerNoteInput {
   note: string | null;
 }
 
+export interface ForceDeleteWishlistInput {
+  participantId: string;
+  expectedWishlistId?: string;
+}
+
+export type ForceDeleteWishlistResult =
+  | {
+      success: true;
+      message: string;
+      deletedWishlistId: string;
+      participantId: string;
+      isMockFallback?: boolean;
+    }
+  | {
+      success: false;
+      code: 'UNAUTHORIZED' | 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'DATABASE_ERROR' | 'NOT_FOUND';
+      message: string;
+      isMockFallback?: boolean;
+    };
+
 /**
  * Server Action: Authenticates an organizer with the server-side passphrase.
  * On success, issues a cryptographically signed, expiring HTTP-only session cookie.
@@ -392,5 +412,140 @@ export async function saveOrganizerNoteAction(
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[Organizer Action Error] Unexpected note error:', msg);
     return { success: false, code: 'DATABASE_ERROR', message: 'An unexpected database error occurred.' };
+  }
+}
+
+/**
+ * Server Action: Permanently force-deletes a participant's submitted wishlist.
+ * STRICTLY PROTECTED: Only authenticated organizers can execute this action.
+ *
+ * Safety guarantees:
+ * - Deletes ONLY from the `wishlists` table; never deletes the participant, family group, or fulfillment record.
+ * - Targets the specific participantId and optional expectedWishlistId.
+ * - Revalidates all cache paths upon confirmed database deletion.
+ */
+export async function forceDeleteWishlistAction(
+  input: ForceDeleteWishlistInput
+): Promise<ForceDeleteWishlistResult> {
+  // 1. Authorization Boundary Check (Validate active organizer session on the server)
+  const auth = await getOrganizerAuthSession();
+  if (!auth.isAuthorized) {
+    return {
+      success: false,
+      code: 'UNAUTHORIZED',
+      message: 'Unauthorized. An active organizer session is required to delete wishlists.',
+    };
+  }
+
+  // 2. Validate participant identifier format against the official 29-member roster set
+  if (!input.participantId || typeof input.participantId !== 'string') {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Participant identifier is required.',
+    };
+  }
+
+  const cleanParticipantId = input.participantId.trim();
+  if (!VALID_PARTICIPANT_IDS.has(cleanParticipantId)) {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid participant identifier. You must be on the official 2026 family roster.',
+    };
+  }
+
+  // 3. Supabase configuration verification
+  if (!isSupabaseServerConfigured) {
+    return {
+      success: false,
+      code: 'UNCONFIGURED',
+      message: 'Supabase database credentials are not configured in this environment.',
+      isMockFallback: true,
+    };
+  }
+
+  const client = getSupabaseServerClient();
+  if (!client) {
+    return {
+      success: false,
+      code: 'UNCONFIGURED',
+      message: 'Server database client could not be initialized.',
+      isMockFallback: true,
+    };
+  }
+
+  try {
+    // 4. Verify participant existence in database
+    const { data: participantRecord, error: pError } = await client
+      .from('participants')
+      .select('id, name')
+      .eq('id', cleanParticipantId)
+      .maybeSingle();
+
+    if (pError) {
+      console.error('[Organizer Action Error] Failed to resolve participant for deletion:', pError.message);
+      return {
+        success: false,
+        code: 'DATABASE_ERROR',
+        message: 'Could not verify participant in database. Please try again.',
+      };
+    }
+
+    if (!participantRecord) {
+      return {
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: `Participant "${cleanParticipantId}" does not exist in the database roster.`,
+      };
+    }
+
+    // 5. Atomic Deletion strictly targeting wishlists table
+    let deleteQuery = client
+      .from('wishlists')
+      .delete()
+      .eq('participant_id', cleanParticipantId);
+
+    if (input.expectedWishlistId && input.expectedWishlistId.trim()) {
+      deleteQuery = deleteQuery.eq('id', input.expectedWishlistId.trim());
+    }
+
+    const { data: deletedRows, error: deleteError } = await deleteQuery
+      .select('id, participant_id, gift_name');
+
+    if (deleteError) {
+      console.error('[Organizer Action Error] Failed to delete wishlist:', deleteError.message);
+      return {
+        success: false,
+        code: 'DATABASE_ERROR',
+        message: 'Database deletion failed: ' + deleteError.message,
+      };
+    }
+
+    if (!deletedRows || deletedRows.length === 0) {
+      return {
+        success: false,
+        code: 'NOT_FOUND',
+        message: `No active wishlist found for ${participantRecord.name}, or it has already been deleted.`,
+      };
+    }
+
+    // 6. Revalidate cache on confirmed deletion
+    revalidatePath('/');
+
+    return {
+      success: true,
+      message: `Wishlist for ${participantRecord.name} was permanently deleted.`,
+      deletedWishlistId: deletedRows[0].id,
+      participantId: cleanParticipantId,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Organizer Action Error] Unexpected failure in forceDeleteWishlistAction:', msg);
+    return {
+      success: false,
+      code: 'DATABASE_ERROR',
+      message: 'An unexpected database error occurred while deleting the wishlist.',
+    };
   }
 }

@@ -198,6 +198,24 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     );
   };
 
+  // Organizer permanently force-deletes a participant's wishlist
+  const handleDeleteWishlist = (participantId: string) => {
+    setParticipants((prev) =>
+      prev.map((p) => {
+        if (p.id === participantId) {
+          return {
+            ...p,
+            activeWishlist: undefined,
+          };
+        }
+        return p;
+      })
+    );
+    if (currentParticipant?.id === participantId) {
+      setCurrentParticipant((prev) => (prev ? { ...prev, activeWishlist: undefined } : null));
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
       {/* Development Diagnostic Banner (Shown only in development if query failed) */}
@@ -255,6 +273,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             onRejectWishlist={handleRejectWishlist}
             onToggleFulfillment={handleToggleFulfillment}
             onUpdatePickedBy={handleUpdatePickedBy}
+            onDeleteWishlist={handleDeleteWishlist}
           />
         )}
       </main>

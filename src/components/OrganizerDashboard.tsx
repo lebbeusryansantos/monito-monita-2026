@@ -19,6 +19,8 @@ import {
   LogOut,
   Key,
   Loader2,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -28,6 +30,7 @@ import {
   getOrganizerAuditDataAction,
   updateFulfillmentAction,
   saveOrganizerNoteAction,
+  forceDeleteWishlistAction,
   OrganizerAuditRecord,
 } from '../app/actions/organizer';
 
@@ -37,6 +40,7 @@ interface OrganizerDashboardProps {
   onRejectWishlist: (participantId: string, reason: string) => void;
   onToggleFulfillment: (participantId: string, status: boolean) => void;
   onUpdatePickedBy: (participantId: string, donorName: string) => void;
+  onDeleteWishlist?: (participantId: string) => void;
 }
 
 export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
@@ -45,6 +49,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   onRejectWishlist,
   onToggleFulfillment,
   onUpdatePickedBy,
+  onDeleteWishlist,
 }) => {
   // Session authentication state (null = checking initial session, false = locked, true = unlocked)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -63,6 +68,16 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [isMockFallback, setIsMockFallback] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  // Force Delete Wishlist state (destructive action modal)
+  const [pendingDeleteTarget, setPendingDeleteTarget] = useState<{
+    participantId: string;
+    participantName: string;
+    giftName: string;
+    wishlistId?: string;
+  } | null>(null);
+  const [isDeletingWishlist, setIsDeletingWishlist] = useState<boolean>(false);
+  const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
 
   // Controlled donor input and asynchronous save states (Fix 1)
   const [donorSaveStatus, setDonorSaveStatus] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({});
@@ -262,6 +277,78 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         setIsAuthenticated(false);
         setAuthError('Session expired. Please unlock again to save changes.');
       }
+    }
+  };
+
+  // Handle Force Delete Wishlist (Destructive Organizer Action)
+  const handleConfirmForceDelete = async () => {
+    if (!pendingDeleteTarget) return;
+    setIsDeletingWishlist(true);
+    setDeleteErrorMessage(null);
+
+    try {
+      if (isMockFallback) {
+        // Dev fallback mode: update local component state
+        setAuditRecords((prev) =>
+          prev.map((r) =>
+            r.participantId === pendingDeleteTarget.participantId
+              ? { ...r, wishlist: undefined }
+              : r
+          )
+        );
+        onDeleteWishlist?.(pendingDeleteTarget.participantId);
+        setActionNotice(`(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`);
+        setPendingDeleteTarget(null);
+        return;
+      }
+
+      const res = await forceDeleteWishlistAction({
+        participantId: pendingDeleteTarget.participantId,
+        expectedWishlistId: pendingDeleteTarget.wishlistId,
+      });
+
+      if (!res.success) {
+        if (res.code === 'UNAUTHORIZED') {
+          setIsAuthenticated(false);
+          setAuthError('Organizer session expired. Please unlock again to delete wishlists.');
+          setPendingDeleteTarget(null);
+          return;
+        }
+
+        if (res.code === 'UNCONFIGURED' && res.isMockFallback) {
+          setAuditRecords((prev) =>
+            prev.map((r) =>
+              r.participantId === pendingDeleteTarget.participantId
+                ? { ...r, wishlist: undefined }
+                : r
+            )
+          );
+          onDeleteWishlist?.(pendingDeleteTarget.participantId);
+          setActionNotice(`(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`);
+          setPendingDeleteTarget(null);
+          return;
+        }
+
+        setDeleteErrorMessage(res.message);
+        return;
+      }
+
+      // Successful database deletion confirmed
+      setAuditRecords((prev) =>
+        prev.map((r) =>
+          r.participantId === pendingDeleteTarget.participantId
+            ? { ...r, wishlist: undefined }
+            : r
+        )
+      );
+      onDeleteWishlist?.(pendingDeleteTarget.participantId);
+      setActionNotice(res.message);
+      setPendingDeleteTarget(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
+      setDeleteErrorMessage(msg);
+    } finally {
+      setIsDeletingWishlist(false);
     }
   };
 
@@ -750,32 +837,51 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                       </div>
                     </div>
 
-                    {/* Organizer Note / Action Button */}
-                    <div className="pt-1">
+                    {/* Organizer Note & Force Delete Actions */}
+                    <div className="pt-1 flex flex-col gap-2">
                       {item ? (
-                        item.organizerNote ? (
-                          <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
-                            <span className="text-amber-900 block text-xs font-medium">
-                              <strong>Note:</strong> {item.organizerNote}
-                            </span>
+                        <>
+                          {item.organizerNote ? (
+                            <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
+                              <span className="text-amber-900 block text-xs font-medium">
+                                <strong>Note:</strong> {item.organizerNote}
+                              </span>
+                              <button
+                                onClick={() => handleClearNote(p.participantId)}
+                                className="text-xs text-rose-700 hover:text-rose-900 font-semibold underline cursor-pointer"
+                              >
+                                Clear note
+                              </button>
+                            </div>
+                          ) : (
                             <button
-                              onClick={() => handleClearNote(p.participantId)}
-                              className="text-xs text-rose-700 hover:text-rose-900 font-semibold underline cursor-pointer"
+                              onClick={() => {
+                                setRejectingParticipantId(p.participantId);
+                                setRejectionReasonInput('');
+                              }}
+                              className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold cursor-pointer text-center"
                             >
-                              Clear note
+                              + Add Organizer Note...
                             </button>
-                          </div>
-                        ) : (
+                          )}
+
                           <button
+                            type="button"
                             onClick={() => {
-                              setRejectingParticipantId(p.participantId);
-                              setRejectionReasonInput('');
+                              setPendingDeleteTarget({
+                                participantId: p.participantId,
+                                participantName: p.name,
+                                giftName: item.giftName,
+                                wishlistId: item.id,
+                              });
+                              setDeleteErrorMessage(null);
                             }}
-                            className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold cursor-pointer text-center"
+                            className="w-full py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 hover:border-rose-300 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-center"
                           >
-                            + Add Organizer Note...
+                            <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            <span>Force Delete Wishlist</span>
                           </button>
-                        )
+                        </>
                       ) : null}
                     </div>
                   </div>
@@ -849,32 +955,52 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           {item ? (
-                            item.organizerNote ? (
-                              <div className="space-y-1">
-                                <span
-                                  className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 block text-[10px] max-w-xs truncate"
-                                  title={item.organizerNote}
-                                >
-                                  Note: {item.organizerNote}
-                                </span>
+                            <div className="space-y-1.5">
+                              {item.organizerNote ? (
+                                <div className="space-y-1">
+                                  <span
+                                    className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 block text-[10px] max-w-xs truncate"
+                                    title={item.organizerNote}
+                                  >
+                                    Note: {item.organizerNote}
+                                  </span>
+                                  <button
+                                    onClick={() => handleClearNote(p.participantId)}
+                                    className="text-[10px] text-stone-500 hover:text-stone-800 underline cursor-pointer"
+                                  >
+                                    Clear note
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
-                                  onClick={() => handleClearNote(p.participantId)}
-                                  className="text-[10px] text-stone-500 hover:text-stone-800 underline cursor-pointer"
+                                  onClick={() => {
+                                    setRejectingParticipantId(p.participantId);
+                                    setRejectionReasonInput('');
+                                  }}
+                                  className="text-[11px] text-stone-500 hover:text-amber-700 font-medium hover:underline cursor-pointer block"
                                 >
-                                  Clear note
+                                  + Add Note...
                                 </button>
-                              </div>
-                            ) : (
+                              )}
+
                               <button
+                                type="button"
                                 onClick={() => {
-                                  setRejectingParticipantId(p.participantId);
-                                  setRejectionReasonInput('');
+                                  setPendingDeleteTarget({
+                                    participantId: p.participantId,
+                                    participantName: p.name,
+                                    giftName: item.giftName,
+                                    wishlistId: item.id,
+                                  });
+                                  setDeleteErrorMessage(null);
                                 }}
-                                className="text-[11px] text-stone-500 hover:text-amber-700 font-medium hover:underline cursor-pointer"
+                                className="inline-flex items-center gap-1 text-[11px] text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 px-2 py-1 rounded border border-rose-200 transition-colors font-semibold cursor-pointer"
+                                title={`Force delete ${p.name}'s wishlist`}
                               >
-                                + Add Note...
+                                <Trash2 className="w-3 h-3 text-rose-600" />
+                                <span>Force Delete</span>
                               </button>
-                            )
+                            </div>
                           ) : (
                             <span className="text-stone-300 text-[10px]">—</span>
                           )}
@@ -1184,6 +1310,96 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               <p className="text-stone-500 text-[11px] leading-relaxed">
                 Excess formula enforced: <code>max(0, Total Cost - ₱500)</code>. Requestor covers all surplus. Vouchers used by the donor do not reduce requestor excess liability.
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Force Delete Confirmation Modal */}
+      {pendingDeleteTarget && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="relative bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden space-y-4 p-5 sm:p-6 my-auto">
+            {/* Header with warning icon */}
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block">
+                  Organizer Action Required
+                </span>
+                <h3 className="text-lg font-black text-stone-900 leading-tight">
+                  Force Delete Wishlist?
+                </h3>
+              </div>
+            </div>
+
+            {/* Target details */}
+            <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E7E0D5] space-y-2 text-xs">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Participant
+                </span>
+                <span className="font-extrabold text-stone-900 text-sm block">
+                  {pendingDeleteTarget.participantName}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Desired Gift Item
+                </span>
+                <span className="font-semibold text-stone-800 block">
+                  "{pendingDeleteTarget.giftName}"
+                </span>
+              </div>
+            </div>
+
+            {/* Destructive Warning */}
+            <div className="bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-rose-900 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                <strong>Warning:</strong> This will permanently delete this wishlist from the database. The participant will remain on the family roster with status <strong>"Wishlist not submitted yet"</strong> and will be able to submit a new gift request later. This action cannot be undone.
+              </p>
+            </div>
+
+            {/* Error display if server reported failure */}
+            {deleteErrorMessage && (
+              <div className="bg-rose-100 border border-rose-300 p-3 rounded-xl text-xs text-rose-950 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <span>{deleteErrorMessage}</span>
+              </div>
+            )}
+
+            {/* Action buttons */}
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeletingWishlist}
+                onClick={() => {
+                  setPendingDeleteTarget(null);
+                  setDeleteErrorMessage(null);
+                }}
+                className="w-full sm:w-auto px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition-colors cursor-pointer text-center disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingWishlist}
+                onClick={handleConfirmForceDelete}
+                className="w-full sm:w-auto px-4 py-2.5 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold rounded-xl transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 text-center"
+              >
+                {isDeletingWishlist ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting Wishlist...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Permanently Delete Wishlist</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>
