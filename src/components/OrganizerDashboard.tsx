@@ -21,6 +21,9 @@ import {
   Loader2,
   Trash2,
   AlertTriangle,
+  FileDown,
+  FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -78,6 +81,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   } | null>(null);
   const [isDeletingWishlist, setIsDeletingWishlist] = useState<boolean>(false);
   const [deleteErrorMessage, setDeleteErrorMessage] = useState<string | null>(null);
+
+  // Export report states
+  const [downloadingFormat, setDownloadingFormat] = useState<'pdf' | 'excel' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Controlled donor input and asynchronous save states (Fix 1)
   const [donorSaveStatus, setDonorSaveStatus] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({});
@@ -491,6 +498,55 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     }
   };
 
+  // Handle Export Official Wishlist Download
+  const handleDownloadExport = async (format: 'pdf' | 'excel') => {
+    if (downloadingFormat) return; // Prevent concurrent requests
+    setDownloadingFormat(format);
+    setExportError(null);
+
+    try {
+      const res = await fetch(`/api/organizer/export?format=${format}`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          setExportError('Your organizer session has expired. Please unlock the dashboard again to download reports.');
+          setIsAuthenticated(false);
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.message || `Failed to download ${format.toUpperCase()} (HTTP ${res.status})`);
+      }
+
+      // Extract filename from Content-Disposition header if available
+      const disposition = res.headers.get('Content-Disposition');
+      let filename = `Monito_Monita_2026_Official_Wishlist.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+      if (disposition) {
+        const match = disposition.match(/filename="?([^"]+)"?/);
+        if (match && match[1]) {
+          filename = match[1];
+        }
+      }
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setExportError(msg);
+    } finally {
+      setDownloadingFormat(null);
+    }
+  };
+
   // Display initial loading spinner while checking session
   if (isAuthenticated === null) {
     return (
@@ -701,6 +757,115 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               ₱{totalApprovedExcess.toLocaleString()}
             </div>
             <span className="text-[10px] text-stone-500">Shouldered by recipients</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Export Official Wishlist Section */}
+      <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xs border border-[#e5ded3] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <FileDown className="w-4 h-4 text-[#0f4c3a]" />
+              </span>
+              <h2 className="text-base sm:text-lg font-black text-stone-900 tracking-tight">
+                Export Official Wishlist
+              </h2>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                Organizer Only
+              </span>
+            </div>
+            <p className="text-xs text-stone-500">
+              Generate official snapshots from the current database including all 29 family participants and live financial calculations.
+            </p>
+          </div>
+        </div>
+
+        {exportError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{exportError}</span>
+            </div>
+            <button
+              onClick={() => setExportError(null)}
+              className="text-rose-600 hover:text-rose-900 font-bold ml-2 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-1">
+          {/* Download PDF Card */}
+          <div className="border border-stone-200 rounded-xl p-3.5 sm:p-4 bg-stone-50/60 flex flex-col justify-between gap-3 hover:border-emerald-300 transition-colors">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-emerald-700" />
+                  Official PDF Report
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  Landscape A4
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500 leading-relaxed">
+                Print-friendly document formatted like the 2025 official wishlist with group banners, gift specifications, buyer notes, and Revelation Day audit tracking.
+              </p>
+            </div>
+            <button
+              onClick={() => handleDownloadExport('pdf')}
+              disabled={downloadingFormat !== null}
+              className="w-full flex items-center justify-center gap-2 bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-colors shadow-xs cursor-pointer disabled:cursor-not-allowed"
+            >
+              {downloadingFormat === 'pdf' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                  <span>Generating PDF Report...</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Download PDF</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Download Excel Card */}
+          <div className="border border-stone-200 rounded-xl p-3.5 sm:p-4 bg-stone-50/60 flex flex-col justify-between gap-3 hover:border-amber-400 transition-colors">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-amber-700" />
+                  Editable Excel Workbook (.xlsx)
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                  4 Worksheets
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500 leading-relaxed">
+                Full workbook featuring Official Wishlist (with formulas, frozen headers, and auto-filters), Event Summary, Group Budget Breakdown, and Revelation Day Tracking.
+              </p>
+            </div>
+            <button
+              onClick={() => handleDownloadExport('excel')}
+              disabled={downloadingFormat !== null}
+              className="w-full flex items-center justify-center gap-2 bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-colors shadow-xs cursor-pointer disabled:cursor-not-allowed"
+            >
+              {downloadingFormat === 'excel' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                  <span>Generating Excel Workbook...</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Download Excel (.xlsx)</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
