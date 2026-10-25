@@ -721,7 +721,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             {participant.name}'s Wishlist Request
           </h1>
           <p className="text-xs text-stone-500">
-            Single active request allocated. Subsidized limit: ₱500.00.
+            ₱500 gift budget · Family Gift Exchange
           </p>
         </div>
 
@@ -753,7 +753,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       {/* Main Wishlist Form */}
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-[#e5ded3] shadow-md space-y-5 sm:space-y-6">
-        {/* Surprise Clause Switch */}
+        {/* Surprise Option Switch */}
         <div className="bg-[#FAF7F2] p-4 rounded-xl border border-[#E7E0D5] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center text-amber-800">
@@ -761,10 +761,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             </div>
             <div>
               <span className="text-xs font-bold text-stone-900 block">
-                The "Surprise / Kahit Ano" Clause
+                The "Surprise / Kahit Ano" Option
               </span>
               <span className="text-[11px] text-stone-500">
-                Check this if you have no specific item and prefer a surprise gift category.
+                Check this if you want a surprise gift instead of a specific item.
               </span>
             </div>
           </div>
@@ -779,14 +779,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </label>
         </div>
 
-        {/* STEP 1: Gift Item Name */}
+        {/* STEP 1: What gift do you want? */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="giftNameInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Step 1: Gift Item Name <span className="text-rose-600">* Required</span>
+              Step 1: What gift do you want? <span className="text-rose-600 font-bold">*</span>
             </label>
             <span className="text-[10px] text-stone-400">Min. 3 characters</span>
           </div>
+          <p className="text-xs text-stone-500">
+            Enter the name of the gift you want.
+          </p>
           <input
             id="giftNameInput"
             ref={giftNameInputRef}
@@ -800,7 +803,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             placeholder={
               isSurprise
                 ? 'Kahit ano'
-                : 'e.g. Uniqlo Crew Neck T-Shirt, Asahi Wall Clock, etc.'
+                : 'e.g. Uniqlo T-shirt, wall clock, tumbler'
             }
             aria-invalid={!!validationErrors.giftName}
             aria-describedby={validationErrors.giftName ? 'giftNameInput-error' : undefined}
@@ -820,14 +823,16 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           )}
         </div>
 
-        {/* STEP 2: Technical Specifications */}
+        {/* STEP 2: What color, size, or details do you prefer? */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="specificationsInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Step 2: Technical Specifications <span className="text-rose-600 font-bold">* Required</span>
+              Step 2: What color, size, or details do you prefer? <span className="text-rose-600 font-bold">*</span>
             </label>
-            <span className="text-[10px] text-stone-400">Color, Size, Dimensions, Material</span>
           </div>
+          <p className="text-xs text-stone-500">
+            Tell us your preferred color, size, material, dimensions, or other important details.
+          </p>
           <input
             id="specificationsInput"
             ref={specificationsInputRef}
@@ -842,8 +847,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               isSurprise
                 ? 'Not applicable for Kahit ano / Surprise requests'
                 : isSpecsEnabled
-                ? 'e.g. Color: Navy Blue, Size: XL, 100% Cotton (or enter N/A)'
-                : 'Complete Gift Item Name (min. 3 characters) above to unlock'
+                ? 'e.g. Black, size Medium, stainless steel (or enter N/A)'
+                : 'Enter your gift name above first to unlock this field.'
             }
             aria-invalid={!!validationErrors.specifications}
             aria-describedby={validationErrors.specifications ? 'specificationsInput-error' : undefined}
@@ -864,7 +869,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           {!isSpecsEnabled && !isSurprise && (
             <span className="text-[11px] text-stone-400 flex items-center gap-1">
               <Lock className="w-3 h-3 text-stone-400 shrink-0" />
-              Complete Gift Item Name above (at least 3 characters) to unlock this field.
+              Enter your gift name above first to unlock this field.
             </span>
           )}
           {isSurprise && (
@@ -874,14 +879,16 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           )}
         </div>
 
-        {/* STEP 3: Procurement Source */}
+        {/* STEP 3: Where can we buy it? */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="procurementSourceInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Step 3: Procurement Source <span className="text-rose-600 font-bold">* Required</span>
+              Step 3: Where can we buy it? <span className="text-rose-600 font-bold">*</span>
             </label>
-            <span className="text-[10px] text-stone-400">Online Link or Physical Store</span>
           </div>
+          <p className="text-xs text-stone-500">
+            Share an online shopping link or the name of a physical store.
+          </p>
           <input
             id="procurementSourceInput"
             ref={procurementSourceInputRef}
@@ -896,8 +903,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               isSurprise
                 ? 'Not applicable for Kahit ano / Surprise requests'
                 : isProcurementEnabled
-                ? 'e.g. Shopee, Lazada, TikTok Shop, SM Megamall (or enter N/A)'
-                : 'Complete Technical Specifications above to unlock'
+                ? 'e.g. Shopee link, SM Department Store, Uniqlo (or enter N/A)'
+                : 'Complete the previous step first to unlock this field.'
             }
             aria-invalid={!!validationErrors.procurementSource}
             aria-describedby={validationErrors.procurementSource ? 'procurementSourceInput-error' : undefined}
@@ -915,10 +922,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               {validationErrors.procurementSource}
             </span>
           )}
-          {!isProcurementEnabled && !isSurprise && (
+          {isSpecsEnabled && !isProcurementEnabled && !isSurprise && (
             <span className="text-[11px] text-stone-400 flex items-center gap-1">
               <Lock className="w-3 h-3 text-stone-400 shrink-0" />
-              Complete Technical Specifications above to unlock this field.
+              Complete the previous step first to unlock this field.
             </span>
           )}
           {isSurprise && (
@@ -928,29 +935,28 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           )}
         </div>
 
-        {/* STEP 4: Price & Quantity Grid */}
+        {/* STEP 4 & STEP 5: Price & Quantity */}
         <div className="space-y-4 pt-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-stone-700 uppercase tracking-wider block">
-              Step 4: Unit Price & Quantity
-            </span>
-            {!isNumericFieldsEnabled && (
-              <span className="text-[11px] text-stone-400 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-stone-400 shrink-0" />
-                Locked until required details are complete
-              </span>
-            )}
-          </div>
+          {/* Active unlock message if Step 4/5 is the currently locked step */}
+          {isProcurementEnabled && !isNumericFieldsEnabled && !isSurprise && (
+            <div className="text-[11px] text-stone-400 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+              <span>Complete the previous step first to unlock this field.</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Unit Price */}
+            {/* Step 4: Unit Price */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label htmlFor="unitPriceInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-                  Unit Price (₱ PHP) <span className="text-rose-600">* Required</span>
+                  Step 4: How much does it cost? <span className="text-rose-600 font-bold">*</span>
                 </label>
                 <span className="text-[10px] text-stone-400">₱1.00 – ₱9,999.99</span>
               </div>
+              <p className="text-xs text-stone-500">
+                Enter the price for one item in Philippine pesos.
+              </p>
               <div className="relative">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-400">
                   ₱
@@ -964,7 +970,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   value={unitPrice}
                   onChange={(e) => handlePriceChange(e.target.value)}
                   onBlur={() => handleBlur('unitPrice')}
-                  placeholder="500"
+                  placeholder="450.00"
                   aria-invalid={!!validationErrors.unitPrice}
                   aria-describedby={validationErrors.unitPrice ? 'unitPriceInput-error' : undefined}
                   className={`w-full pl-8 pr-4 py-2.5 rounded-xl border text-sm font-semibold transition ${
@@ -984,11 +990,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               )}
             </div>
 
-            {/* Quantity */}
+            {/* Step 5: Quantity */}
             <div className="space-y-1.5">
-              <label htmlFor="quantityInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-                Quantity (1 – 10)
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="quantityInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+                  Step 5: How many do you want? <span className="text-rose-600 font-bold">*</span>
+                </label>
+                <span className="text-[10px] text-stone-400">1 – 10 items</span>
+              </div>
+              <p className="text-xs text-stone-500">
+                Enter the number of items you want.
+              </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1086,21 +1098,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </div>
         </div>
 
-        {/* STEP 5: Additional Notes */}
+        {/* STEP 6: Any other requests? */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="notesInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Step 5: Additional Notes for Buyer <span className="text-rose-600 font-bold">* Required</span>
+              Step 6: Any other requests? <span className="text-rose-600 font-bold">*</span>
             </label>
-            <div className="flex items-center gap-2">
-              {!isNotesEnabled && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 bg-stone-100 px-2 py-0.5 rounded-md">
-                  <Lock className="w-3 h-3" /> Step 5 is locked
-                </span>
-              )}
-              <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
-            </div>
+            <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
           </div>
+          <p className="text-xs text-stone-500">
+            Add anything else we should know about your gift.
+          </p>
           <textarea
             id="notesInput"
             ref={notesInputRef}
@@ -1130,8 +1138,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             aria-describedby={validationErrors.notes ? 'notesInput-error' : undefined}
             placeholder={
               isNotesEnabled
-                ? "e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (Or enter N/A if none)"
-                : 'Complete preceding steps to enter notes'
+                ? 'e.g. Please avoid a different color. Enter N/A if you have no additional requests.'
+                : 'Complete the previous step first to unlock this field.'
             }
             className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
               !isNotesEnabled
@@ -1147,8 +1155,14 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               {validationErrors.notes}
             </span>
           )}
+          {isNumericFieldsEnabled && !isNotesEnabled && (
+            <span className="text-[11px] text-stone-400 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+              Complete the previous step first to unlock this field.
+            </span>
+          )}
           <span className="text-[11px] text-stone-500 block">
-            Required — Any special instructions, funny descriptions, or preferences. <strong>If you have no additional notes, enter N/A.</strong>
+            Enter <strong>N/A</strong> if you have no additional requests.
           </span>
         </div>
 

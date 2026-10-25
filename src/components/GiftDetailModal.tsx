@@ -117,7 +117,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                   <span>Excess Amount: ₱{item.excess.toLocaleString()}</span>
                 </div>
                 <p className="text-amber-800 text-[11px] leading-relaxed">
-                  Per Memorandum protocols, the requestor (<strong>{participant.name}</strong>) will shoulder the <strong>₱{item.excess.toLocaleString()}</strong> difference on Christmas Day. Buyer presents receipt.
+                  The requestor (<strong>{participant.name}</strong>) will shoulder the <strong>₱{item.excess.toLocaleString()}</strong> difference on Revelation Day upon presentation of receipt.
                 </p>
               </div>
             ) : (
@@ -134,7 +134,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
               {item.procurementSource && (
                 <div>
                   <span className="text-xs font-bold text-stone-700 uppercase tracking-wide block mb-1">
-                    Procurement Source / Store:
+                    Where to buy / Store:
                   </span>
                   {item.procurementSource.startsWith('http') ? (
                     <a
