@@ -162,23 +162,6 @@ function validateAndSanitize(
     finalIsSurprise = true;
     finalSpecifications = undefined;
     finalProcurementSource = undefined;
-
-    // Optional Notes for Kahit Ano
-    if (input.notes !== undefined && input.notes !== null) {
-      if (typeof input.notes !== 'string') {
-        return { isValid: false, error: 'Additional notes must be a string.' };
-      }
-      const trimmedNotes = input.notes.trim();
-      if (trimmedNotes.length > FIELD_LIMITS.NOTES_MAX) {
-        return {
-          isValid: false,
-          error: `Additional notes must be ${FIELD_LIMITS.NOTES_MAX} characters or less.`,
-        };
-      }
-      if (trimmedNotes && !isNA(trimmedNotes)) {
-        finalNotes = trimmedNotes;
-      }
-    }
   } else {
     // Specific Item Validation
     finalIsSurprise = false;
@@ -236,24 +219,28 @@ function validateAndSanitize(
       };
     }
     finalProcurementSource = isNA(sourceValidation.trimmed) ? undefined : sourceValidation.trimmed;
-
-    // 3D. Additional Notes (Optional)
-    if (input.notes !== undefined && input.notes !== null) {
-      if (typeof input.notes !== 'string') {
-        return { isValid: false, error: 'Additional notes must be a string.' };
-      }
-      const trimmedNotes = input.notes.trim();
-      if (trimmedNotes.length > FIELD_LIMITS.NOTES_MAX) {
-        return {
-          isValid: false,
-          error: `Additional notes must be ${FIELD_LIMITS.NOTES_MAX} characters or less.`,
-        };
-      }
-      if (trimmedNotes && !isNA(trimmedNotes)) {
-        finalNotes = trimmedNotes;
-      }
-    }
   }
+
+  // 3D. Additional Notes (Required for all gifts including Kahit Ano, min 3 chars, N/A allowed)
+  if (!input.notes || typeof input.notes !== 'string') {
+    return {
+      isValid: false,
+      error: 'Additional notes are required. Enter special instructions or "N/A" if none.',
+    };
+  }
+  const notesValidation = validateTextField(input.notes, {
+    minLength: FIELD_LIMITS.NOTES_MIN,
+    maxLength: FIELD_LIMITS.NOTES_MAX,
+    allowNA: true,
+    fieldName: 'Additional notes',
+  });
+  if (!notesValidation.isValid) {
+    return {
+      isValid: false,
+      error: notesValidation.error || 'Additional notes must be at least 3 characters (or "N/A").',
+    };
+  }
+  finalNotes = isNA(notesValidation.trimmed) ? undefined : notesValidation.trimmed;
 
   // 4. Unit Price Validation (Applies to all: min 1, max 9999.99, max 2 decimals)
   const priceValidation = validateUnitPrice(input.unitPrice);

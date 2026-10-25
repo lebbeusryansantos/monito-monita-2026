@@ -362,7 +362,19 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       }
     }
 
-    // 6. Agreement Checkbox
+    // 6. Additional Notes for Buyer (Required for all gifts including Kahit Ano, min 3 chars, N/A allowed)
+    if (isNotesEnabled) {
+      const trimmed = notes.trim();
+      if (!trimmed) {
+        errors.notes = 'Please fill this up.';
+      } else if (trimmed.length < 3 && !isNA(trimmed)) {
+        errors.notes = 'Enter at least 3 characters.';
+      } else if (trimmed.length > FIELD_LIMITS.NOTES_MAX) {
+        errors.notes = `Maximum length is ${FIELD_LIMITS.NOTES_MAX} characters.`;
+      }
+    }
+
+    // 7. Agreement Checkbox
     if (!agreedToRules) {
       errors.agreement = 'Please read and agree to the family gift exchange rules before submitting.';
     }
@@ -380,6 +392,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       unitPriceInputRef.current?.focus();
     } else if (errors.quantity) {
       quantityInputRef.current?.focus();
+    } else if (errors.notes) {
+      notesInputRef.current?.focus();
     } else if (errors.agreement) {
       rulesCheckboxRef.current?.focus();
     }
@@ -963,9 +977,16 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <label htmlFor="notesInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Step 5: Additional Notes for Buyer <span className="text-stone-400 font-normal">(Optional)</span>
+              Step 5: Additional Notes for Buyer <span className="text-rose-600 font-bold">* Required</span>
             </label>
-            <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
+            <div className="flex items-center gap-2">
+              {!isNotesEnabled && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 bg-stone-100 px-2 py-0.5 rounded-md">
+                  <Lock className="w-3 h-3" /> Step 5 is locked
+                </span>
+              )}
+              <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
+            </div>
           </div>
           <textarea
             id="notesInput"
@@ -974,20 +995,47 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             disabled={!isNotesEnabled}
             value={notes}
             maxLength={FIELD_LIMITS.NOTES_MAX}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => {
+              setNotes(e.target.value);
+              if (validationErrors.notes) {
+                const trimmed = e.target.value.trim();
+                if (trimmed.length >= 3 || isNA(trimmed)) {
+                  setValidationErrors((prev) => ({ ...prev, notes: '' }));
+                }
+              }
+            }}
+            onBlur={() => {
+              if (!isNotesEnabled) return;
+              const trimmed = notes.trim();
+              if (!trimmed) {
+                setValidationErrors((prev) => ({ ...prev, notes: 'Please fill this up.' }));
+              } else if (trimmed.length < 3 && !isNA(trimmed)) {
+                setValidationErrors((prev) => ({ ...prev, notes: 'Enter at least 3 characters.' }));
+              }
+            }}
+            aria-invalid={!!validationErrors.notes}
+            aria-describedby={validationErrors.notes ? 'notesInput-error' : undefined}
             placeholder={
               isNotesEnabled
-                ? "e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (Optional)"
+                ? "e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (Or enter N/A if none)"
                 : 'Complete preceding steps to enter notes'
             }
             className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
               !isNotesEnabled
                 ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed placeholder-stone-400 opacity-75'
+                : validationErrors.notes
+                ? 'border-rose-400 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
                 : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
             }`}
           />
+          {validationErrors.notes && (
+            <span id="notesInput-error" className="text-xs text-rose-600 block font-medium flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {validationErrors.notes}
+            </span>
+          )}
           <span className="text-[11px] text-stone-500 block">
-            Optional instructions, funny descriptions, or preferences for your Secret Santa.
+            Required — Any special instructions, funny descriptions, or preferences. <strong>If you have no additional notes, enter N/A.</strong>
           </span>
         </div>
 
