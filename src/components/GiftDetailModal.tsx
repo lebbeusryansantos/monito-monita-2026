@@ -22,38 +22,39 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
   const hasExcess = item.excess > 0;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="relative bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+      <div className="relative bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] flex flex-col my-auto">
         {/* Festive Header Strip */}
-        <div className="bg-gradient-to-r from-[#0f4c3a] via-[#164e3f] to-[#0f4c3a] p-4 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="bg-amber-400/20 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/30 font-semibold">
+        <div className="bg-gradient-to-r from-[#0f4c3a] via-[#164e3f] to-[#0f4c3a] p-3.5 sm:p-4 text-white flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 truncate pr-2">
+            <span className="bg-amber-400/20 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/30 font-semibold truncate shrink-0">
               {participant.groupName}
             </span>
-            <span className="text-emerald-100 text-xs">Official 2026 Wishlist</span>
+            <span className="text-emerald-100 text-xs truncate">Official 2026 Wishlist</span>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition-colors"
+            aria-label="Close"
+            className="p-1.5 rounded-full text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
           {/* Participant Info */}
           <div>
-            <div className="text-xs uppercase tracking-wider text-stone-500 font-semibold">
+            <div className="text-[11px] uppercase tracking-wider text-stone-500 font-bold">
               Requested by
             </div>
-            <h2 className="text-2xl font-bold text-stone-900 mt-0.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-stone-900 mt-0.5">
               {participant.name}
             </h2>
           </div>
 
           {/* Photo */}
           {item.imageUrl ? (
-            <div className="w-full h-56 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 relative">
+            <div className="w-full h-44 sm:h-56 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 relative">
               <img
                 src={item.imageUrl}
                 alt={item.giftName}
@@ -66,19 +67,19 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
               )}
             </div>
           ) : (
-            <div className="w-full h-32 rounded-xl bg-stone-100 border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 gap-2">
-              <Tag className="w-8 h-8 text-stone-300" />
+            <div className="w-full h-28 sm:h-32 rounded-xl bg-stone-100 border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 gap-1.5">
+              <Tag className="w-7 h-7 text-stone-300" />
               <span className="text-xs">No image provided for this item</span>
             </div>
           )}
 
           {/* Gift Title */}
           <div>
-            <h3 className="text-lg font-bold text-stone-900 leading-snug">
+            <h3 className="text-base sm:text-lg font-bold text-stone-900 leading-snug">
               {item.giftName}
             </h3>
             {item.specifications && (
-              <p className="text-sm text-stone-600 mt-1 bg-stone-50 p-2.5 rounded-lg border border-stone-200">
+              <p className="text-xs sm:text-sm text-stone-600 mt-1.5 bg-stone-50 p-2.5 rounded-lg border border-stone-200 leading-relaxed">
                 <strong className="text-stone-800">Specs / Variation: </strong>
                 {item.specifications}
               </p>
@@ -86,7 +87,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
           </div>
 
           {/* Pricing & Excess Breakdown Box */}
-          <div className="bg-[#FAF7F2] p-4 rounded-xl border border-[#E7E0D5] space-y-3">
+          <div className="bg-[#FAF7F2] p-3.5 sm:p-4 rounded-xl border border-[#E7E0D5] space-y-2.5 sm:space-y-3">
             <div className="flex items-center justify-between text-xs font-semibold text-stone-500 uppercase tracking-wide">
               <span>Cost Breakdown</span>
               <span>₱500 Subsidized Cap</span>
@@ -102,13 +103,13 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                 <span className="font-semibold text-stone-800">{item.quantity} pc{item.quantity > 1 ? 's' : ''}</span>
               </div>
               <div className="col-span-2 pt-1 flex justify-between items-baseline">
-                <span className="text-stone-700 font-bold">Total Estimated Cost:</span>
-                <span className="text-lg font-extrabold text-stone-900">₱{item.totalCost.toLocaleString()}</span>
+                <span className="text-stone-700 font-bold text-xs sm:text-sm">Total Estimated Cost:</span>
+                <span className="text-base sm:text-lg font-extrabold text-stone-900">₱{item.totalCost.toLocaleString()}</span>
               </div>
             </div>
 
             {hasExcess ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-900 text-xs space-y-1">
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 sm:p-3 text-amber-900 text-xs space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-amber-950">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Excess Amount: ₱{item.excess.toLocaleString()}</span>
@@ -145,8 +146,8 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                     </a>
                   ) : (
                     <div className="flex items-center gap-2 text-stone-800 bg-stone-100 px-3 py-2 rounded-lg text-xs font-medium">
-                      <Store className="w-4 h-4 text-stone-500" />
-                      <span>{item.procurementSource}</span>
+                      <Store className="w-4 h-4 text-stone-500 shrink-0" />
+                      <span className="break-words">{item.procurementSource}</span>
                     </div>
                   )}
                 </div>
@@ -157,7 +158,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                   <span className="text-xs font-bold text-stone-700 uppercase tracking-wide block mb-1">
                     Special Notes from Requestor:
                   </span>
-                  <p className="text-xs text-stone-600 bg-stone-50 p-3 rounded-lg border border-stone-200 italic">
+                  <p className="text-xs text-stone-600 bg-stone-50 p-2.5 sm:p-3 rounded-lg border border-stone-200 italic leading-relaxed break-words">
                     "{item.notes}"
                   </p>
                 </div>
@@ -167,10 +168,10 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="bg-stone-50 px-6 py-3 border-t border-stone-200 flex justify-end">
+        <div className="bg-stone-50 px-4 sm:px-6 py-3 border-t border-stone-200 flex justify-end shrink-0">
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold rounded-lg transition-colors"
+            className="w-full sm:w-auto px-5 py-2.5 bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer text-center"
           >
             Close Details
           </button>

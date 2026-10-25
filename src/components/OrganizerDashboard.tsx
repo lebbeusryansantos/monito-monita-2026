@@ -419,13 +419,13 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   // Display Passphrase Unlock Gate when not authenticated
   if (!isAuthenticated) {
     return (
-      <div className="max-w-md mx-auto my-8 sm:my-16 px-4">
-        <div className="bg-stone-900 text-white rounded-3xl p-7 sm:p-9 shadow-2xl border border-stone-800 space-y-6">
+      <div className="max-w-md mx-auto my-6 sm:my-16 px-2 sm:px-4">
+        <div className="bg-stone-900 text-white rounded-2xl sm:rounded-3xl p-5 sm:p-9 shadow-2xl border border-stone-800 space-y-5 sm:space-y-6">
           <div className="text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 mb-2">
-              <Lock className="w-7 h-7" />
+            <div className="inline-flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 mb-1 sm:mb-2">
+              <Lock className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
-            <h2 className="text-2xl font-black tracking-tight font-sans text-white">
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight font-sans text-white">
               Organizer Control Center
             </h2>
             <p className="text-stone-400 text-xs sm:text-sm leading-relaxed">
@@ -503,22 +503,22 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       {/* Organizer Header */}
-      <div className="bg-stone-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-stone-800 space-y-4">
+      <div className="bg-stone-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 shadow-xl border border-stone-800 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-300 text-xs font-bold px-3 py-1 rounded-full border border-amber-500/30">
-                <ShieldCheck className="w-4 h-4 text-amber-400" />
-                <span>Head Organizer & Secretary Privilege</span>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <div className="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-300 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full border border-amber-500/30">
+                <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                <span>Head Organizer Privilege</span>
               </div>
               <span className="inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Signed Session Active
+                Signed Active
               </span>
             </div>
-            <h1 className="text-3xl font-black tracking-tight font-sans">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight font-sans">
               Organizer Control Center
             </h1>
             <p className="text-stone-400 text-xs sm:text-sm">
@@ -526,22 +526,22 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 bg-stone-800/80 px-4 py-2.5 rounded-xl border border-stone-700 text-xs">
-              <Calendar className="w-4 h-4 text-amber-400" />
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 bg-stone-800/80 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-stone-700 text-xs">
+              <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
-                <span className="text-stone-400 text-[10px] block uppercase font-bold">Planned Freeze</span>
-                <span className="font-bold text-stone-200">Dec 24, 2026 • 11:59 PM</span>
+                <span className="text-stone-400 text-[9px] sm:text-[10px] block uppercase font-bold">Planned Freeze</span>
+                <span className="font-bold text-stone-200 text-xs">Dec 24, 2026 • 11:59 PM</span>
               </div>
             </div>
 
             <button
               onClick={handleLock}
-              className="inline-flex items-center gap-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white px-3.5 py-2.5 rounded-xl border border-stone-700 text-xs font-bold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border border-stone-700 text-xs font-bold transition-colors cursor-pointer"
               title="Lock Organizer Dashboard and clear session cookie"
             >
-              <LogOut className="w-4 h-4 text-amber-400" />
-              <span>Lock Dashboard</span>
+              <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+              <span>Lock</span>
             </button>
           </div>
         </div>
@@ -619,29 +619,29 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       </div>
 
       {/* Sub Tabs Navigation */}
-      <div className="flex border-b border-stone-300 gap-2 overflow-x-auto pb-1 text-sm font-semibold">
+      <div className="flex border-b border-stone-300 gap-1.5 sm:gap-2 overflow-x-auto pb-1 text-xs sm:text-sm font-semibold no-scrollbar">
         <button
           onClick={() => setActiveSubTab('roster')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeSubTab === 'roster'
               ? 'bg-white text-stone-900 border-t-2 border-[#0f4c3a] shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
-          <Gift className="w-4 h-4 text-emerald-700" />
+          <Gift className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>Wishlist Roster & Monitor</span>
           <span className="text-xs text-stone-400 font-normal">({displayRecords.length})</span>
         </button>
 
         <button
           onClick={() => setActiveSubTab('fulfillment')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeSubTab === 'fulfillment'
               ? 'bg-white text-stone-900 border-t-2 border-amber-600 shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
-          <Lock className="w-4 h-4 text-amber-500" />
+          <Lock className="w-4 h-4 text-amber-500 shrink-0" />
           <span>Confidential Fulfillment</span>
           <span className="bg-amber-100 text-amber-900 text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
             Secret
@@ -650,13 +650,13 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
         <button
           onClick={() => setActiveSubTab('settings')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-t-xl transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeSubTab === 'settings'
               ? 'bg-white text-stone-900 border-t-2 border-stone-800 shadow-xs'
               : 'text-stone-500 hover:text-stone-800'
           }`}
         >
-          <Calendar className="w-4 h-4 text-stone-600" />
+          <Calendar className="w-4 h-4 text-stone-600 shrink-0" />
           <span>2026 Rules & Config</span>
         </button>
       </div>
@@ -664,8 +664,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       {/* --- SUB TAB 1: FULL PARTICIPANT ROSTER --- */}
       {activeSubTab === 'roster' && (
         <div className="bg-white rounded-2xl shadow-xs border border-[#e5ded3] overflow-hidden">
-          <div className="p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-stone-900">
+          <div className="p-3.5 sm:p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-sm sm:text-base font-bold text-stone-900">
               Master Participant Roster ({displayRecords.length} Total)
             </h2>
             <div className="relative w-full sm:w-64">
@@ -680,7 +680,111 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Roster Cards View (< md) - Zero buttons off-screen */}
+          <div className="md:hidden divide-y divide-stone-100">
+            {displayRecords
+              .filter(
+                (p) =>
+                  !searchFilter ||
+                  p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
+                  p.groupName.toLowerCase().includes(searchFilter.toLowerCase())
+              )
+              .map((p, idx) => {
+                const item = p.wishlist;
+                return (
+                  <div key={p.participantId} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono text-stone-400">#{idx + 1}</span>
+                          <span className="font-bold text-stone-900 text-sm">{p.name}</span>
+                        </div>
+                        <span className="text-xs text-stone-500">{p.groupName}</span>
+                      </div>
+                      <div>
+                        {item ? (
+                          <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
+                            Live in Catalog
+                          </span>
+                        ) : (
+                          <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
+                            Awaiting Entry
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-[#FAF7F2] p-3 rounded-xl border border-[#E7E0D5] space-y-2 text-xs">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                          Desired Gift Item
+                        </span>
+                        {item ? (
+                          <span className="font-semibold text-stone-900 block mt-0.5">
+                            {item.giftName}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400 italic">No entry yet</span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 border-t border-stone-200">
+                        <div>
+                          <span className="text-[10px] text-stone-400 block">Cost:</span>
+                          <span className="font-bold text-stone-900">
+                            {item ? `₱${item.totalCost.toLocaleString()}` : '—'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-stone-400 block">Excess:</span>
+                          {item && item.excess > 0 ? (
+                            <span className="font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                              +₱{item.excess}
+                            </span>
+                          ) : item ? (
+                            <span className="text-emerald-700 font-medium">₱0</span>
+                          ) : (
+                            '—'
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Organizer Note / Action Button */}
+                    <div className="pt-1">
+                      {item ? (
+                        item.organizerNote ? (
+                          <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
+                            <span className="text-amber-900 block text-xs font-medium">
+                              <strong>Note:</strong> {item.organizerNote}
+                            </span>
+                            <button
+                              onClick={() => handleClearNote(p.participantId)}
+                              className="text-xs text-rose-700 hover:text-rose-900 font-semibold underline cursor-pointer"
+                            >
+                              Clear note
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setRejectingParticipantId(p.participantId);
+                              setRejectionReasonInput('');
+                            }}
+                            className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold cursor-pointer text-center"
+                          >
+                            + Add Organizer Note...
+                          </button>
+                        )
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          {/* Desktop & Tablet Table (>= md) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF7F2] text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200">
                 <tr>
@@ -837,7 +941,99 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
           </div>
 
           <div className="bg-white rounded-2xl shadow-xs border border-[#e5ded3] overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Cards View (< md) - Zero buttons off-screen */}
+            <div className="md:hidden divide-y divide-stone-100">
+              {displayRecords.map((p) => {
+                const item = p.wishlist;
+                const f = p.fulfillment;
+                const isGranted = f?.grantedOnTheDay;
+
+                return (
+                  <div key={p.participantId} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-stone-900 text-sm block">{p.name}</span>
+                        <span className="text-xs text-stone-500">{p.groupName}</span>
+                      </div>
+                      <button
+                        onClick={() =>
+                          handleToggleFulfillmentStatus(p.participantId, isGranted ?? null)
+                        }
+                        className={`px-2.5 py-1 rounded-full font-bold text-xs transition-colors border cursor-pointer ${
+                          isGranted === true
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : isGranted === false
+                            ? 'bg-rose-100 text-rose-800 border-rose-300'
+                            : 'bg-stone-100 text-stone-600 border-stone-300'
+                        }`}
+                      >
+                        {isGranted === true ? '✓ Granted' : isGranted === false ? '⚠️ Delayed' : 'Pending'}
+                      </button>
+                    </div>
+
+                    <div className="bg-[#FAF7F2] p-3 rounded-xl border border-[#E7E0D5] space-y-2 text-xs">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-stone-400 block">Approved Gift</span>
+                        <span className="font-medium text-stone-800 block mt-0.5">
+                          {item ? item.giftName : <span className="text-stone-400 italic">None</span>}
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-stone-200 space-y-1">
+                        <label className="text-[10px] uppercase font-bold text-stone-500 block">
+                          Secret Donor ("Picked By"):
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={f?.pickedBy || ''}
+                            onChange={(e) => handleDonorChange(p.participantId, e.target.value)}
+                            onBlur={() => handleDonorBlur(p.participantId)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            placeholder="Enter Donor Name..."
+                            maxLength={100}
+                            className="flex-1 px-3 py-1.5 border border-stone-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-amber-500 font-semibold"
+                          />
+                          {donorSaveStatus[p.participantId] === 'saving' && (
+                            <span title="Saving donor...">
+                              <Loader2 className="w-4 h-4 text-amber-500 animate-spin shrink-0" />
+                            </span>
+                          )}
+                          {donorSaveStatus[p.participantId] === 'saved' && (
+                            <span title="Saved">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            </span>
+                          )}
+                          {donorSaveStatus[p.participantId] === 'error' && (
+                            <span title={donorSaveError[p.participantId] || 'Save error'}>
+                              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 cursor-help" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-stone-500 flex items-center justify-between">
+                      <span>Status:</span>
+                      {isGranted ? (
+                        <span className="text-emerald-700 font-semibold">Receipt & handover verified</span>
+                      ) : f?.notes ? (
+                        <span className="text-amber-800 italic">{f.notes}</span>
+                      ) : (
+                        <span className="text-stone-400 italic">Awaiting revelation</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop & Tablet Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#FAF7F2] text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200">
                   <tr>

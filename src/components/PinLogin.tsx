@@ -37,21 +37,21 @@ export const PinLogin: React.FC<PinLoginProps> = ({
   };
 
   return (
-    <div className="max-w-md mx-auto my-8">
-      <div className="bg-white rounded-3xl shadow-xl border border-[#e5ded3] overflow-hidden">
+    <div className="max-w-md mx-auto my-4 sm:my-8 px-1 sm:px-0">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-[#e5ded3] overflow-hidden">
         {/* Festive Header */}
-        <div className="bg-gradient-to-r from-[#991b1b] via-[#b91c1c] to-[#7f1d1d] text-white p-6 text-center space-y-2">
+        <div className="bg-gradient-to-r from-[#991b1b] via-[#b91c1c] to-[#7f1d1d] text-white p-5 sm:p-6 text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center mx-auto border border-white/20">
             <UserCheck className="w-6 h-6 text-amber-200" />
           </div>
-          <h2 className="text-2xl font-black tracking-tight">Choose Your Name</h2>
+          <h2 className="text-xl sm:text-2xl font-black tracking-tight">Choose Your Name</h2>
           <p className="text-rose-100 text-xs">
             Select your name from the family roster to view or submit your 2026 Christmas wishlist.
           </p>
         </div>
 
         {/* Selection Form */}
-        <form onSubmit={handleSelectParticipant} className="p-6 sm:p-8 space-y-5">
+        <form onSubmit={handleSelectParticipant} className="p-4 sm:p-8 space-y-4 sm:space-y-5">
           {/* Pre-Registered Name Selector */}
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
@@ -63,7 +63,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
                 setSelectedParticipantId(e.target.value);
                 setError(null);
               }}
-              className="w-full px-3.5 py-3 rounded-xl border border-stone-300 bg-white text-stone-900 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#991b1b] focus:border-transparent font-semibold shadow-2xs"
+              className="w-full px-3 py-2.5 sm:px-3.5 sm:py-3 rounded-xl border border-stone-300 bg-white text-stone-900 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#991b1b] focus:border-transparent font-semibold shadow-2xs"
             >
               <option value="">-- Choose your name --</option>
               {groups.map((grp) => {
@@ -96,7 +96,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
           {/* Submit Button */}
           <button
             type="submit"
-            className="w-full py-3.5 bg-[#0f4c3a] hover:bg-[#092f24] text-white font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 hover:shadow-lg cursor-pointer"
+            className="w-full py-3 sm:py-3.5 bg-[#0f4c3a] hover:bg-[#092f24] text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 hover:shadow-lg cursor-pointer"
           >
             <span>Continue to My Wishlist</span>
             <ArrowRight className="w-4 h-4 text-amber-300" />

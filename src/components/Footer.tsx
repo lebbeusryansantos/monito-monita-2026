@@ -5,7 +5,7 @@ import { Sparkles, Shield, Heart } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="mt-16 border-t border-[#e5ded3] bg-white/80 backdrop-blur-xs text-stone-600 text-xs py-8 px-4 sm:px-6">
+    <footer className="mt-8 sm:mt-16 border-t border-[#e5ded3] bg-white/80 backdrop-blur-xs text-stone-600 text-xs py-6 sm:py-8 px-3 sm:px-6 pb-24 sm:pb-8">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-center md:text-left">
         {/* Memorandum Homage */}
         <div className="space-y-1">

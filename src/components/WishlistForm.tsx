@@ -308,9 +308,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-4 sm:space-y-6">
       {/* Top Participant Navigation Strip */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={onBackToCatalog}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white px-3 py-1.5 rounded-lg border border-stone-200 transition-colors shadow-2xs cursor-pointer"
@@ -321,19 +321,19 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
         <button
           onClick={onLogout}
-          className="text-xs text-stone-500 hover:text-rose-700 underline cursor-pointer"
+          className="text-xs text-stone-500 hover:text-rose-700 underline cursor-pointer py-1"
         >
           Switch Participant (Sign Out)
         </button>
       </div>
 
       {/* Participant Identity Card */}
-      <div className="bg-white rounded-2xl p-5 border border-[#e5ded3] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#e5ded3] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
           <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300">
             {participant.groupName}
           </span>
-          <h1 className="text-2xl font-black text-stone-900 mt-1">
+          <h1 className="text-xl sm:text-2xl font-black text-stone-900 mt-1 break-words">
             {participant.name}'s Wishlist Request
           </h1>
           <p className="text-xs text-stone-500">
@@ -367,9 +367,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         </div>
       )}
 
-
       {/* Main Wishlist Form */}
-      <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-6 sm:p-8 border border-[#e5ded3] shadow-md space-y-6">
+      <form onSubmit={handleSubmit} className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-[#e5ded3] shadow-md space-y-5 sm:space-y-6">
         {/* Surprise Clause Switch */}
         <div className="bg-[#FAF7F2] p-4 rounded-xl border border-[#E7E0D5] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -733,29 +732,29 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       {/* OVERWRITE CONFIRMATION MODAL (Accidental-Edit Safeguard) */}
       {pendingOverwrite && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-amber-200 space-y-4 max-h-[92vh] overflow-y-auto my-auto">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2 text-amber-800 font-bold text-sm">
-                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
                 <span>Wishlist Already Registered</span>
               </div>
               <button
                 onClick={() => setPendingOverwrite(null)}
-                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100"
+                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2 text-xs text-stone-800">
+            <div className="bg-amber-50 rounded-2xl p-3.5 sm:p-4 border border-amber-200 space-y-2 text-xs text-stone-800">
               <p className="font-semibold text-stone-900">
                 A wishlist is already on record for <strong>{participant.name}</strong>:
               </p>
               <div className="bg-white/80 p-3 rounded-xl border border-amber-200 space-y-1">
                 <div className="text-xs font-bold text-stone-900 flex items-center justify-between">
-                  <span>🎁 {pendingOverwrite.giftName}</span>
-                  <span className="text-stone-600 font-mono">
+                  <span className="truncate pr-1">🎁 {pendingOverwrite.giftName}</span>
+                  <span className="text-stone-600 font-mono shrink-0">
                     ₱{pendingOverwrite.totalCost.toLocaleString()}
                   </span>
                 </div>
@@ -781,7 +780,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 type="button"
                 onClick={() => setPendingOverwrite(null)}
                 disabled={isSubmitting}
-                className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-semibold text-xs hover:bg-stone-50 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-semibold text-xs hover:bg-stone-50 cursor-pointer text-center"
               >
                 Cancel / Keep Existing
               </button>
@@ -789,7 +788,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 type="button"
                 onClick={handleConfirmOverwrite}
                 disabled={isSubmitting}
-                className="px-4 py-2.5 rounded-xl bg-[#991b1b] hover:bg-[#7f1d1d] text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#991b1b] hover:bg-[#7f1d1d] text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 cursor-pointer text-center"
               >
                 {isSubmitting ? (
                   <>
@@ -811,12 +810,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="success-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-stone-950/60 backdrop-blur-xs animate-in fade-in overflow-y-auto"
         >
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-emerald-200 space-y-4 animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl border border-emerald-200 space-y-4 animate-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto my-auto">
             <div className="flex items-start justify-between">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-100 flex items-center justify-center text-emerald-700">
-                <CheckCircle2 className="w-7 h-7" />
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
+                <CheckCircle2 className="w-6 h-6 sm:w-7 sm:h-7" />
               </div>
               <button
                 onClick={() => setConfirmedSuccess(null)}
@@ -828,7 +827,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             </div>
 
             <div className="space-y-1">
-              <h3 id="success-dialog-title" className="text-xl font-black text-stone-900">
+              <h3 id="success-dialog-title" className="text-lg sm:text-xl font-black text-stone-900">
                 {confirmedSuccess.isMockFallback
                   ? 'Wishlist Updated (Local Session) 🎄'
                   : 'Wishlist Saved to Catalog! 🎄'}
@@ -838,7 +837,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               </p>
             </div>
 
-            <div className="bg-[#FAF7F2] rounded-2xl p-4 border border-[#E7E0D5] space-y-2">
+            <div className="bg-[#FAF7F2] rounded-2xl p-3.5 sm:p-4 border border-[#E7E0D5] space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-stone-900">
                 <span className="truncate pr-2">🎁 {confirmedSuccess.item.giftName}</span>
                 <span className="font-mono text-emerald-800 shrink-0">
@@ -861,14 +860,14 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmedSuccess(null)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-bold text-xs hover:bg-stone-50 transition-colors cursor-pointer"
+                className="w-full sm:flex-1 px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-bold text-xs hover:bg-stone-50 transition-colors cursor-pointer text-center"
               >
                 Edit Wishlist
               </button>
               <button
                 type="button"
                 onClick={onBackToCatalog}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white font-bold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                className="w-full sm:flex-1 px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white font-bold text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-center"
               >
                 <span>View in Catalog</span>
                 <ExternalLink className="w-3.5 h-3.5 text-amber-300" />

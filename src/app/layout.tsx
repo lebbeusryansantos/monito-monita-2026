@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Outfit } from 'next/font/google';
 import './globals.css';
 
@@ -7,6 +7,13 @@ const outfit = Outfit({
   display: 'swap',
   variable: '--font-outfit',
 });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  themeColor: '#0f4c3a',
+};
 
 export const metadata: Metadata = {
   title: 'Monito Monita 2026 | Family Gift Exchange',
@@ -21,7 +28,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${outfit.variable} h-full`}>
-      <body className="min-h-full flex flex-col font-sans antialiased text-stone-800 bg-[#FAF7F2]">
+      <body className="min-h-full flex flex-col font-sans antialiased text-stone-800 bg-[#FAF7F2] overflow-x-hidden selection:bg-amber-200 selection:text-stone-900">
         {children}
       </body>
     </html>

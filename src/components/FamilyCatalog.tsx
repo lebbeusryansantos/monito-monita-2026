@@ -66,30 +66,30 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   return (
     <div className="space-y-6">
       {/* Festive Hero Greeting */}
-      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0f4c3a] via-[#145a46] to-[#0a3528] text-white p-6 sm:p-10 shadow-xl border border-emerald-900/40">
-        <div className="relative z-10 max-w-3xl space-y-3">
-          <div className="inline-flex items-center gap-2 bg-amber-400/20 text-amber-200 text-xs font-bold px-3 py-1 rounded-full border border-amber-400/30">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+      <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0f4c3a] via-[#145a46] to-[#0a3528] text-white p-5 sm:p-10 shadow-xl border border-emerald-900/40">
+        <div className="relative z-10 max-w-3xl space-y-2.5 sm:space-y-3">
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 bg-amber-400/20 text-amber-200 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full border border-amber-400/30">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span>Maligayang Pasko! Official 2026 Gift Gallery</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans">
+          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight font-sans">
             Family Wishlist Catalog
           </h1>
-          <p className="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
+          <p className="text-emerald-100/90 text-xs sm:text-base leading-relaxed">
             Browse gift requests across all {groups.length} family groups. Each gift has a subsidized budget of <strong>₱500.00</strong>. Any excess is shouldered by the recipient on Revelation Day!
           </p>
-          <div className="pt-2 flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-medium text-emerald-200">
-            <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <div className="pt-1.5 sm:pt-2 flex flex-wrap items-center gap-2 sm:gap-4 text-[11px] sm:text-xs font-medium text-emerald-200">
+            <span className="flex items-center gap-1.5 bg-emerald-950/60 px-2.5 sm:px-3 py-1.5 rounded-lg border border-emerald-800">
+              <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
               <strong>{submittedCount} of {totalParticipants}</strong> Wishlists Submitted
             </span>
-            <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
-              <Clock className="w-4 h-4 text-amber-300" />
+            <span className="flex items-center gap-1.5 bg-emerald-950/60 px-2.5 sm:px-3 py-1.5 rounded-lg border border-emerald-800">
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
               <strong>{unsubmittedCount}</strong> Awaiting Wishlist
             </span>
             {itemsWithExcess > 0 && (
-              <span className="flex items-center gap-1.5 bg-emerald-950/60 px-3 py-1.5 rounded-lg border border-emerald-800">
-                <Users className="w-4 h-4 text-amber-300" />
+              <span className="flex items-center gap-1.5 bg-emerald-950/60 px-2.5 sm:px-3 py-1.5 rounded-lg border border-emerald-800">
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
                 <strong>{itemsWithExcess}</strong> Items with excess
               </span>
             )}
@@ -134,13 +134,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         </div>
 
         {/* Middle Row: Submission Status Filters */}
-        <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
+        <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
             Status:
           </span>
           <button
             onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               statusFilter === 'all'
                 ? 'bg-stone-900 text-white shadow-xs'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -150,38 +150,38 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </button>
           <button
             onClick={() => setStatusFilter('submitted')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               statusFilter === 'submitted'
                 ? 'bg-[#0f4c3a] text-white shadow-xs'
                 : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
             }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             <span>Submitted ({submittedCount})</span>
           </button>
           <button
             onClick={() => setStatusFilter('unsubmitted')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               statusFilter === 'unsubmitted'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Waiting for Wishlist ({unsubmittedCount})</span>
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>Waiting ({unsubmittedCount})</span>
           </button>
         </div>
 
         {/* Bottom Row: Family Group Filter Pills */}
         <div className="border-t border-stone-100 pt-3">
-          <div className="flex items-center gap-2 mb-2 text-xs font-bold text-stone-500 uppercase tracking-wider">
-            <Filter className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 mb-2 text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider">
+            <Filter className="w-3.5 h-3.5 shrink-0" />
             <span>Filter by Family Group ({groups.length} Groups):</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => setSelectedGroup('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 selectedGroup === 'all'
                   ? 'bg-[#0f4c3a] text-white shadow-xs'
                   : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -196,7 +196,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                 <button
                   key={group.id}
                   onClick={() => setSelectedGroup(group.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     selectedGroup === group.id
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -212,7 +212,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 
       {/* Grid of Participant Cards (Both submitted wishlists and unsubmitted statuses) */}
       {filteredParticipants.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {filteredParticipants.map((p) => {
             // Case A: Participant has submitted a wishlist -> Display live GiftCard immediately
             if (p.activeWishlist) {
@@ -230,7 +230,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             return (
               <div
                 key={p.id}
-                className="bg-white rounded-2xl border border-dashed border-stone-300 hover:border-amber-400 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+                className="bg-white rounded-2xl border border-dashed border-stone-300 hover:border-amber-400 p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   {/* Group Pill & Icon */}
@@ -267,10 +267,10 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                 {/* Direct Action for this participant */}
                 <button
                   onClick={onOpenSubmitWishlist}
-                  className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer"
+                  className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center"
                 >
-                  <Gift className="w-3.5 h-3.5 text-[#991b1b]" />
-                  <span>Are you {p.name}? Submit here &rarr;</span>
+                  <Gift className="w-3.5 h-3.5 text-[#991b1b] shrink-0" />
+                  <span className="truncate max-w-[240px]">Are you {p.name}? Submit here &rarr;</span>
                 </button>
               </div>
             );
