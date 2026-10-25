@@ -135,10 +135,15 @@ function validateAndSanitize(
   }
 
   // 3. Gift Name Validation
-  if (!input.giftName || typeof input.giftName !== 'string' || !input.giftName.trim()) {
-    return { isValid: false, error: 'Gift item name is required.' };
+  let candidateGiftName = input.giftName;
+  if (!candidateGiftName || typeof candidateGiftName !== 'string' || !candidateGiftName.trim()) {
+    if (input.isSurprise === true) {
+      candidateGiftName = 'Surprise / Kahit Ano';
+    } else {
+      return { isValid: false, error: 'Gift item name is required.' };
+    }
   }
-  const trimmedGiftName = input.giftName.trim();
+  const trimmedGiftName = candidateGiftName.trim();
   if (trimmedGiftName.length > 150) {
     return { isValid: false, error: 'Gift item name must be 150 characters or less.' };
   }
@@ -341,17 +346,14 @@ export async function submitWishlistAction(
     // When changing from a specific item (e.g., "Toy car") to a general preference (e.g., "Kahit ano"),
     // clear stale item-specific details (specifications, procurement source, and image URL) in the database.
     // Preserve custom buyer notes (e.g., "Kahit ano, basta hindi assignment sa Christmas break.").
-    const existingWasSpecific =
-      existingWishlist &&
-      !isGeneralPreference(existingWishlist.gift_name, existingWishlist.is_surprise);
     const newIsGeneral = isGeneralPreference(sanitized.giftName, sanitized.isSurprise);
 
-    const finalSpecifications =
-      existingWasSpecific && newIsGeneral ? null : sanitized.specifications || null;
-    const finalProcurementSource =
-      existingWasSpecific && newIsGeneral ? null : sanitized.procurementSource || null;
-    const finalImageUrl =
-      existingWasSpecific && newIsGeneral ? null : sanitized.imageUrl || null;
+    // When saving a general preference (Kahit Ano / Surprise), clear stale item-specific details
+    // (specifications, procurement source, and image URL) from the database completely.
+    // Preserve custom buyer notes (e.g., "Kahit ano, basta hindi assignment sa Christmas break.").
+    const finalSpecifications = newIsGeneral ? null : sanitized.specifications || null;
+    const finalProcurementSource = newIsGeneral ? null : sanitized.procurementSource || null;
+    const finalImageUrl = newIsGeneral ? null : sanitized.imageUrl || null;
     const finalNotes = sanitized.notes || null;
 
     // Step 5: Branch A - Unconfirmed Initial Submission

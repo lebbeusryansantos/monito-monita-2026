@@ -22,7 +22,7 @@ import {
   ExistingWishlistSummary,
   SubmitWishlistInput,
 } from '../app/actions/wishlist';
-import { isGeneralPreference } from '../lib/utils/preference';
+import { isGeneralPreference, normalizeOptionalText } from '../lib/utils/preference';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -77,18 +77,30 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const handleToggleSurprise = (checked: boolean) => {
     setIsSurprise(checked);
     if (checked) {
-      if (!giftName || giftName.trim() === '') {
-        setGiftName('Surprise / Kahit Ano');
-      }
-      if (!unitPrice || unitPrice === '0') {
-        setUnitPrice('500');
-      }
-      // When changing from a specific item to a general preference, clear stale item-specific details
-      if (existing && !isGeneralPreference(existing.giftName, existing.isSurprise)) {
-        setSpecifications('N/A');
-        setProcurementSource('N/A');
-        // Notes are preserved for funny or meaningful descriptions
-      }
+      // 1. Enabling Kahit Ano:
+      // Clear existing Gift Item Name immediately
+      setGiftName('');
+      // Set Unit Price to ₱500 default (user can still edit)
+      setUnitPrice('500');
+      // Reset Quantity to 1
+      setQuantity(1);
+      // Clear old item-specific Technical Specifications & Procurement Source
+      setSpecifications('');
+      setProcurementSource('');
+      // Preserve custom buyer notes (notes field left untouched)
+      setValidationErrors({});
+    } else {
+      // 2. Disabling Kahit Ano:
+      // Keep Gift Item Name blank
+      setGiftName('');
+      // Keep Unit Price at ₱500 unless user changed it while toggle was enabled (do not touch unitPrice)
+      // Keep Quantity at 1 unless user changed it while toggle was enabled (do not touch quantity)
+      // Keep Technical Specifications and Procurement Source blank
+      setSpecifications('');
+      setProcurementSource('');
+      // Preserve Additional Notes for Buyer (do not touch notes)
+      // Do not restore any stale values from the previously saved specific item
+      setValidationErrors({});
     }
   };
 
@@ -106,10 +118,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       !isGeneralPreference(existing.giftName, existing.isSurprise)
     ) {
       if (specifications === (existing.specifications ?? '')) {
-        setSpecifications('N/A');
+        setSpecifications('');
       }
       if (procurementSource === (existing.procurementSource ?? '')) {
-        setProcurementSource('N/A');
+        setProcurementSource('');
       }
     }
   };
@@ -118,8 +130,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
 
-    if (!giftName.trim()) {
-      errors.giftName = 'Gift name is required. (Or select Surprise / Kahit Ano)';
+    if (!giftName.trim() && !isSurprise) {
+      errors.giftName = 'Gift item name is required.';
     }
 
     if (!unitPrice || isNaN(parsedPrice) || parsedPrice < 0) {
@@ -156,20 +168,34 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const buildPayload = (
     confirmOverwrite = false,
     expectedWishlistId?: string
-  ): SubmitWishlistInput => ({
-    participantId: participant.id,
-    giftName: giftName.trim(),
-    unitPrice: parsedPrice,
-    quantity,
-    isSurprise,
-    specifications: specifications.trim() || undefined,
-    procurementSource: procurementSource.trim() || undefined,
-    imageUrl: existing?.imageUrl || undefined,
-    notes: notes.trim() || undefined,
-    agreedToRules,
-    confirmOverwrite,
-    expectedWishlistId,
-  });
+  ): SubmitWishlistInput => {
+    const trimmedGiftName = giftName.trim();
+    const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
+    const isNewGeneral = isGeneralPreference(effectiveGiftName, isSurprise);
+    const existingWasSpecific =
+      existing && !isGeneralPreference(existing.giftName, existing.isSurprise);
+
+    // Stale image clearing: Do not leak previous specific item image if switched to general preference
+    // or if a new specific item name was entered
+    const isSameSpecificItem =
+      !isNewGeneral && existingWasSpecific && trimmedGiftName === existing?.giftName;
+    const finalImageUrl = isSameSpecificItem ? existing?.imageUrl : undefined;
+
+    return {
+      participantId: participant.id,
+      giftName: effectiveGiftName,
+      unitPrice: parsedPrice,
+      quantity,
+      isSurprise,
+      specifications: specifications.trim() || undefined,
+      procurementSource: procurementSource.trim() || undefined,
+      imageUrl: finalImageUrl,
+      notes: notes.trim() || undefined,
+      agreedToRules,
+      confirmOverwrite,
+      expectedWishlistId,
+    };
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,20 +219,29 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         }
 
         if (result.code === 'UNCONFIGURED' && result.isMockFallback) {
+          const trimmedGiftName = giftName.trim();
+          const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
+          const isNewGeneral = isGeneralPreference(effectiveGiftName, isSurprise);
+          const existingWasSpecific =
+            existing && !isGeneralPreference(existing.giftName, existing.isSurprise);
+          const isSameSpecificItem =
+            !isNewGeneral && existingWasSpecific && trimmedGiftName === existing?.giftName;
+          const fallbackImageUrl = isSameSpecificItem ? existing?.imageUrl : undefined;
+
           // Fallback to local in-memory component state update
           const fallbackItem: WishlistItem = {
             id: existing?.id ?? `w-${participant.id}-${Date.now()}`,
             participantId: participant.id,
-            giftName: giftName.trim(),
+            giftName: effectiveGiftName,
             unitPrice: parsedPrice,
             quantity,
             totalCost,
             excess,
             isSurprise,
-            specifications: specifications.trim() || undefined,
-            procurementSource: procurementSource.trim() || undefined,
-            imageUrl: existing?.imageUrl || undefined,
-            notes: notes.trim() || undefined,
+            specifications: normalizeOptionalText(specifications) || undefined,
+            procurementSource: normalizeOptionalText(procurementSource) || undefined,
+            imageUrl: fallbackImageUrl,
+            notes: normalizeOptionalText(notes) || undefined,
             status: 'approved',
             submittedAt: new Date().toISOString(),
           };
