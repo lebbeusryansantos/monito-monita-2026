@@ -468,7 +468,7 @@ export async function submitWishlistAction(
         .select(
           'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at'
         )
-        .single();
+        .maybeSingle();
 
       // Catch potential concurrent insert race condition (PostgreSQL UNIQUE constraint code 23505)
       if (insertError) {
@@ -511,6 +511,14 @@ export async function submitWishlistAction(
           success: false,
           code: 'DATABASE_ERROR',
           message: 'Database insert failed. Please check your connection and try again.',
+        };
+      }
+
+      if (!insertedRecord) {
+        return {
+          success: false,
+          code: 'DATABASE_ERROR',
+          message: 'Database insert failed to return recorded wishlist. Please try again.',
         };
       }
 
@@ -670,27 +678,35 @@ export type UploadWishlistImageResult =
 export async function uploadWishlistImageAction(
   formData: FormData
 ): Promise<UploadWishlistImageResult> {
-  const participantId = formData.get('participantId');
-  if (!participantId || typeof participantId !== 'string') {
-    return { success: false, error: 'Participant identifier is required.' };
-  }
-  const cleanParticipantId = participantId.trim();
-  if (!VALID_PARTICIPANT_IDS.has(cleanParticipantId)) {
-    return { success: false, error: 'Invalid participant identifier.' };
-  }
-
-  const file = formData.get('file');
-  if (!file || !(file instanceof File)) {
-    return { success: false, error: 'Please select an image file to upload.' };
-  }
-
-  // Pre-check file size (5MB = 5 * 1024 * 1024 bytes)
-  if (file.size > 5 * 1024 * 1024) {
-    return { success: false, error: 'Image file size exceeds the 5 MB limit.' };
-  }
-
   try {
-    const arrayBuffer = await file.arrayBuffer();
+    const participantId = formData.get('participantId');
+    if (!participantId || typeof participantId !== 'string') {
+      return { success: false, error: 'Participant identifier is required.' };
+    }
+    const cleanParticipantId = participantId.trim();
+    if (!VALID_PARTICIPANT_IDS.has(cleanParticipantId)) {
+      return { success: false, error: 'Invalid participant identifier.' };
+    }
+
+    const file = formData.get('file');
+    const isFileLike = Boolean(
+      file &&
+        typeof file === 'object' &&
+        'arrayBuffer' in file &&
+        typeof (file as any).arrayBuffer === 'function'
+    );
+    if (!isFileLike) {
+      return { success: false, error: 'Please select an image file to upload.' };
+    }
+
+    const fileObj = file as unknown as { size?: number; arrayBuffer(): Promise<ArrayBuffer> };
+
+    // Pre-check file size (5MB = 5 * 1024 * 1024 bytes)
+    if (typeof fileObj.size === 'number' && fileObj.size > 5 * 1024 * 1024) {
+      return { success: false, error: 'Image file size exceeds the 5 MB limit.' };
+    }
+
+    const arrayBuffer = await fileObj.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
     const validation = await validateAndProcessImage(buffer);

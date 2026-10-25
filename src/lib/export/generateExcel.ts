@@ -53,7 +53,6 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Participant Name', key: 'name', width: 22 },
     { header: 'Wishlist Status', key: 'status', width: 16 },
     { header: 'Desired Gift', key: 'gift', width: 36 },
-    { header: 'Picture', key: 'picture', width: 14 },
     { header: 'Unit Price (PHP)', key: 'price', width: 17 },
     { header: 'Quantity', key: 'qty', width: 11 },
     { header: 'Total Cost (PHP)', key: 'totalCost', width: 18 },
@@ -94,17 +93,16 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       name: p.name,
       status: p.wishlistStatus,
       gift: isSubmitted ? (p.isSurprise ? `${p.giftName} (Surprise)` : p.giftName) : '—',
-      picture: p.imageBuffer ? '' : (isSubmitted && p.imageUrl ? '[Image]' : '—'),
       price: unitPriceVal,
       qty: quantityVal,
       totalCost: isSubmitted
-        ? { formula: `IF(E${rowNumber}="Submitted", H${rowNumber}*I${rowNumber}, "")`, result: totalCostResult }
+        ? { formula: `IF(E${rowNumber}="Submitted", G${rowNumber}*H${rowNumber}, "")`, result: totalCostResult }
         : '',
       subsidy: isSubmitted
         ? { formula: `IF(E${rowNumber}="Submitted", 500, "")`, result: subsidyResult }
         : '',
       excess: isSubmitted
-        ? { formula: `IF(E${rowNumber}="Submitted", J${rowNumber}-K${rowNumber}, "")`, result: excessResult }
+        ? { formula: `IF(E${rowNumber}="Submitted", I${rowNumber}-J${rowNumber}, "")`, result: excessResult }
         : '',
       specs: isSubmitted ? p.specifications : '—',
       source: isSubmitted ? p.procurementSource : '—',
@@ -113,24 +111,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       pickedBy: p.pickedBy || '',
     });
 
-    row.height = 46;
-
-    // Embed actual image thumbnail if available
-    if (p.imageBuffer) {
-      try {
-        const imageId = workbook.addImage({
-          buffer: p.imageBuffer as any,
-          extension: (p.imageFormat || 'jpeg') as 'jpeg' | 'png',
-        });
-        wsWishlist.addImage(imageId, {
-          tl: { col: 6.15, row: rowNumber - 1 + 0.1 },
-          ext: { width: 48, height: 48 },
-          editAs: 'oneCell',
-        });
-      } catch (imgErr) {
-        console.warn(`[Excel Export] Failed to embed image thumbnail for ${p.participantId}:`, imgErr);
-      }
-    }
+    row.height = 24;
 
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
       cell.border = borderStyle;
@@ -145,13 +126,13 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
         };
       }
 
-      // Column formatting
-      if (colNumber === 1 || colNumber === 2 || colNumber === 5 || colNumber === 7 || colNumber === 9) {
+      // Column formatting: center align No (1), Group Code (2), Status (5), Qty (8)
+      if (colNumber === 1 || colNumber === 2 || colNumber === 5 || colNumber === 8) {
         cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
       }
 
-      // Currency formatting for Price (8), Total Cost (10), Subsidy (11), Excess (12)
-      if (colNumber === 8 || colNumber === 10 || colNumber === 11 || colNumber === 12) {
+      // Currency formatting for Price (7), Total Cost (9), Subsidy (10), Excess (11)
+      if (colNumber === 7 || colNumber === 9 || colNumber === 10 || colNumber === 11) {
         cell.numFmt = PHP_CURRENCY_FORMAT;
         cell.alignment = { vertical: 'middle', horizontal: 'right' };
       }
@@ -159,7 +140,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
   });
 
   // Enable auto filter on all participant rows
-  wsWishlist.autoFilter = 'A1:Q30';
+  wsWishlist.autoFilter = 'A1:P30';
 
   // ============================================================================
   // SHEET 2: Summary
@@ -232,35 +213,35 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     },
     {
       metric: 'Total Expected Gift Cost',
-      formula: "SUM('Official Wishlist'!J2:J30)",
+      formula: "SUM('Official Wishlist'!I2:I30)",
       result: data.totals.totalCost,
       format: PHP_CURRENCY_FORMAT,
       note: 'Sum of all submitted wishlist total costs',
     },
     {
       metric: 'Total Subsidy Budget (Submitted)',
-      formula: "SUM('Official Wishlist'!K2:K30)",
+      formula: "SUM('Official Wishlist'!J2:J30)",
       result: data.totals.totalSubsidy,
       format: PHP_CURRENCY_FORMAT,
       note: '₱500 per submitted participant',
     },
     {
       metric: 'Total Excess / Remaining Budget',
-      formula: "SUM('Official Wishlist'!L2:L30)",
+      formula: "SUM('Official Wishlist'!K2:K30)",
       result: data.totals.totalExcess,
       format: PHP_CURRENCY_FORMAT,
       note: 'Net excess shouldered by recipients',
     },
     {
       metric: 'Gifts Granted on Revelation Day',
-      formula: 'COUNTIF(\'Official Wishlist\'!P2:P30, "Granted")',
+      formula: 'COUNTIF(\'Official Wishlist\'!O2:O30, "Granted")',
       result: data.totals.totalFulfilled,
       format: '#,##0',
       note: 'Confidential fulfillment audit verified',
     },
     {
       metric: 'Unfulfilled / Pending Gifts',
-      formula: 'COUNTIF(\'Official Wishlist\'!P2:P30, "Pending Verification") + COUNTIF(\'Official Wishlist\'!P2:P30, "Not Granted")',
+      formula: 'COUNTIF(\'Official Wishlist\'!O2:O30, "Pending Verification") + COUNTIF(\'Official Wishlist\'!O2:O30, "Not Granted")',
       result: data.totals.totalUnfulfilled,
       format: '#,##0',
       note: 'Pending verification on exchange day',
@@ -325,15 +306,15 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
         result: g.missingWishlists,
       },
       cost: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$J$2:$J$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$I$2:$I$30)`,
         result: g.totalCost,
       },
       subsidy: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$K$2:$K$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$J$2:$J$30)`,
         result: g.totalSubsidy,
       },
       excess: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$L$2:$L$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$K$2:$K$30)`,
         result: g.totalExcess,
       },
     });

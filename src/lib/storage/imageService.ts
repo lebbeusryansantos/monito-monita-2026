@@ -1,5 +1,4 @@
 import 'server-only';
-import sharp from 'sharp';
 import crypto from 'crypto';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase/server';
 
@@ -17,6 +16,21 @@ export interface ProcessedImageResult {
   width: number;
   height: number;
   sizeBytes: number;
+}
+
+/**
+ * Lazy loader for sharp. If the native sharp platform binary is not available
+ * (e.g. cross-platform container deployment or serverless cold start),
+ * it returns null gracefully instead of crashing the entire Server Action module during evaluation.
+ */
+async function getSharp() {
+  try {
+    const mod = await import('sharp');
+    return mod.default || mod;
+  } catch (err) {
+    console.warn('[ImageService] Native sharp binary unavailable in current environment, using pure-JS validation:', err);
+    return null;
+  }
 }
 
 /**
@@ -90,63 +104,81 @@ export async function validateAndProcessImage(buffer: Buffer): Promise<
   }
 
   // 3. Sharp decoding & verification
-  try {
-    const imageInstance = sharp(buffer, { failOn: 'error' });
-    const metadata = await imageInstance.metadata();
+  const sharp = await getSharp();
+  if (sharp) {
+    try {
+      const imageInstance = sharp(buffer, { failOn: 'error' });
+      const metadata = await imageInstance.metadata();
 
-    if (!metadata || !metadata.format) {
-      return { success: false, error: 'Could not decode image data. The file appears to be corrupted.' };
-    }
+      if (!metadata || !metadata.format) {
+        return { success: false, error: 'Could not decode image data. The file appears to be corrupted.' };
+      }
 
-    if (metadata.format !== 'jpeg' && metadata.format !== 'png') {
+      if (metadata.format !== 'jpeg' && metadata.format !== 'png') {
+        return {
+          success: false,
+          error: `Detected ${metadata.format.toUpperCase()} format. Only JPEG and PNG images are accepted.`,
+        };
+      }
+
+      const targetFormat: ImageFormat = metadata.format === 'jpeg' ? 'jpeg' : 'png';
+
+      // 4. Resize and strip metadata
+      // Max 1600x1600, fit inside, without enlarging smaller images
+      let transformer = imageInstance
+        .rotate() // Automatically orient based on EXIF before stripping
+        .resize({
+          width: 1600,
+          height: 1600,
+          fit: 'inside',
+          withoutEnlargement: true,
+        });
+
+      if (targetFormat === 'jpeg') {
+        transformer = transformer.jpeg({ quality: 85, mozjpeg: true });
+      } else {
+        transformer = transformer.png({ compressionLevel: 8, progressive: false });
+      }
+
+      const outputBuffer = await transformer.toBuffer();
+      const outputMetadata = await sharp(outputBuffer).metadata();
+
+      return {
+        success: true,
+        processed: {
+          buffer: outputBuffer,
+          format: targetFormat,
+          mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
+          extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
+          width: outputMetadata.width || 800,
+          height: outputMetadata.height || 800,
+          sizeBytes: outputBuffer.length,
+        },
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[Image Processing Error] Sharp decoding failed:', msg);
       return {
         success: false,
-        error: `Detected ${metadata.format.toUpperCase()} format. Only JPEG and PNG images are accepted.`,
+        error: 'The image file could not be processed or is corrupted. Please try a different JPG or PNG.',
       };
     }
-
-    const targetFormat: ImageFormat = metadata.format === 'jpeg' ? 'jpeg' : 'png';
-
-    // 4. Resize and strip metadata
-    // Max 1600x1600, fit inside, without enlarging smaller images
-    let transformer = imageInstance
-      .rotate() // Automatically orient based on EXIF before stripping
-      .resize({
-        width: 1600,
-        height: 1600,
-        fit: 'inside',
-        withoutEnlargement: true,
-      });
-
-    if (targetFormat === 'jpeg') {
-      transformer = transformer.jpeg({ quality: 85, mozjpeg: true });
-    } else {
-      transformer = transformer.png({ compressionLevel: 8, progressive: false });
-    }
-
-    const outputBuffer = await transformer.toBuffer();
-    const outputMetadata = await sharp(outputBuffer).metadata();
-
-    return {
-      success: true,
-      processed: {
-        buffer: outputBuffer,
-        format: targetFormat,
-        mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
-        extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
-        width: outputMetadata.width || 800,
-        height: outputMetadata.height || 800,
-        sizeBytes: outputBuffer.length,
-      },
-    };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error('[Image Processing Error] Sharp decoding failed:', msg);
-    return {
-      success: false,
-      error: 'The image file could not be processed or is corrupted. Please try a different JPG or PNG.',
-    };
   }
+
+  // Pure-JS fallback if sharp is not available
+  const targetFormat = sigResult.detectedFormat;
+  return {
+    success: true,
+    processed: {
+      buffer,
+      format: targetFormat,
+      mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
+      extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
+      width: 800,
+      height: 800,
+      sizeBytes: buffer.length,
+    },
+  };
 }
 
 /**

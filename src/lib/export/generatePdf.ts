@@ -80,11 +80,11 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     const members = groupedParticipants.get(g.code) || [];
     if (members.length === 0) return;
 
-    // Group Header Banner Row (spans all 12 columns)
+    // Group Header Banner Row (spans all 11 columns)
     tableBody.push([
       {
         content: `${g.code}: ${g.name.toUpperCase()} (${members.length} Participants — ${g.submittedWishlists} Submitted, ${g.missingWishlists} Missing)`,
-        colSpan: 12,
+        colSpan: 11,
         styles: {
           fillColor: [254, 240, 138], // Bright yellow/amber banner #fef08a
           textColor: [113, 63, 18], // Dark brown/amber text
@@ -125,7 +125,6 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
             ? `${p.giftName} (Surprise)`
             : p.giftName
           : '— [Wishlist Not Submitted]',
-        p.imageBuffer ? '' : (isSubmitted && p.imageUrl ? '—' : '—'),
         isSubmitted ? formatCurrency(p.unitPrice) : '—',
         isSubmitted ? (p.quantity ?? 1).toString() : '—',
         isSubmitted ? formatCurrency(p.totalCost) : '—',
@@ -135,13 +134,11 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
         fulfillmentText,
         p.pickedBy || '—',
       ];
-      rowItem._imageBuffer = p.imageBuffer || null;
-      rowItem._imageFormat = p.imageFormat || 'jpeg';
       tableBody.push(rowItem);
     });
   });
 
-  // Table Column Configuration (Total width ~ 277mm)
+  // Table Column Configuration (Total width = 277mm)
   autoTable(doc, {
     startY: 38,
     margin: { left: 10, right: 10, top: 25, bottom: 14 },
@@ -152,7 +149,6 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
         'No.',
         'Name',
         'Desired Gift',
-        'Picture',
         'Unit Price',
         'Qty',
         'Total Cost',
@@ -178,7 +174,6 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
       textColor: [30, 41, 59],
       cellPadding: 2,
       valign: 'middle',
-      minCellHeight: 15,
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
     },
@@ -187,35 +182,16 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     },
     columnStyles: {
       0: { cellWidth: 8, halign: 'center' }, // No.
-      1: { cellWidth: 22, fontStyle: 'bold' }, // Name
-      2: { cellWidth: 40 }, // Desired Gift
-      3: { cellWidth: 16, halign: 'center' }, // Picture
-      4: { cellWidth: 17, halign: 'right' }, // Unit Price
-      5: { cellWidth: 8, halign: 'center' }, // Qty
-      6: { cellWidth: 17, halign: 'right', fontStyle: 'bold' }, // Total Cost
-      7: { cellWidth: 17, halign: 'right' }, // Excess
-      8: { cellWidth: 44 }, // Specs & Procurement
-      9: { cellWidth: 38 }, // Notes for Buyer
-      10: { cellWidth: 24, halign: 'center' }, // Granted on Day
-      11: { cellWidth: 26 }, // Picked By
-    },
-    didDrawCell: (hookData) => {
-      if (hookData.section === 'body' && hookData.column.index === 3) {
-        const rawRow = hookData.row.raw as any;
-        if (rawRow && rawRow._imageBuffer) {
-          const imgBuffer = rawRow._imageBuffer;
-          const format = (rawRow._imageFormat || 'jpeg').toUpperCase();
-          const cell = hookData.cell;
-          const imgSize = Math.min(cell.width - 2, cell.height - 2, 13);
-          const x = cell.x + (cell.width - imgSize) / 2;
-          const y = cell.y + (cell.height - imgSize) / 2;
-          try {
-            doc.addImage(imgBuffer, format, x, y, imgSize, imgSize);
-          } catch (err) {
-            console.warn('[PDF Export] Failed to draw image thumbnail:', err);
-          }
-        }
-      }
+      1: { cellWidth: 24, fontStyle: 'bold' }, // Name
+      2: { cellWidth: 44 }, // Desired Gift
+      3: { cellWidth: 19, halign: 'right' }, // Unit Price
+      4: { cellWidth: 9, halign: 'center' }, // Qty
+      5: { cellWidth: 19, halign: 'right', fontStyle: 'bold' }, // Total Cost
+      6: { cellWidth: 19, halign: 'right' }, // Excess
+      7: { cellWidth: 48 }, // Specs & Procurement
+      8: { cellWidth: 43 }, // Notes for Buyer
+      9: { cellWidth: 22, halign: 'center' }, // Granted on Day
+      10: { cellWidth: 22 }, // Picked By
     },
     didDrawPage: (_data) => {
       // Top header banner on pages 2+
