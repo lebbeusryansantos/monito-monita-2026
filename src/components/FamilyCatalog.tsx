@@ -5,6 +5,7 @@ import { Search, Filter, Sparkles, Gift, Users, AlertCircle, Clock, CheckCircle2
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
 import { GiftDetailModal } from './GiftDetailModal';
+import { BackToTopButton } from './BackToTopButton';
 
 interface FamilyCatalogProps {
   participants: Participant[];
@@ -302,6 +303,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </button>
         </div>
       )}
+
+      {/* Back to Top Navigation */}
+      <BackToTopButton variant="section" />
 
       {/* Modal Dialog */}
       {activeModalData && (

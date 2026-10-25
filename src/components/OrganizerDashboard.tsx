@@ -36,6 +36,7 @@ import {
   forceDeleteWishlistAction,
   OrganizerAuditRecord,
 } from '../app/actions/organizer';
+import { BackToTopButton } from './BackToTopButton';
 
 interface OrganizerDashboardProps {
   participants: Participant[];
@@ -1569,6 +1570,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Back to Top Navigation */}
+      <BackToTopButton variant="section" />
     </div>
   );
 };

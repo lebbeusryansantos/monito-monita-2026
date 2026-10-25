@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Gift,
   Sparkles,
@@ -30,6 +30,7 @@ import {
   validateUnitPrice,
   validateQuantity,
 } from '../lib/utils/validation';
+import { BackToTopButton } from './BackToTopButton';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -85,25 +86,137 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const rulesCheckboxRef = useRef<HTMLInputElement>(null);
 
-  // Progressive Unlocking Logic:
-  // Step 1: Gift Item Name - Valid if in Kahit Ano mode OR trimmed length >= 3
-  const isGiftNameValid = isSurprise || giftName.trim().length >= 3;
+  // Progressive Unlocking & Validity Logic:
+  // Step 1: Gift Item Name - Valid if Kahit ano OR trimmed length between 3 and 150
+  const isGiftNameValid = isSurprise
+    ? giftName.trim().toLowerCase() === 'kahit ano'
+    : giftName.trim().length >= 3 && giftName.trim().length <= FIELD_LIMITS.GIFT_NAME_MAX;
 
   // Step 2: Technical Specifications - Enabled ONLY after gift item name is valid (disabled in Kahit Ano)
   const isSpecsEnabled = !isSurprise && isGiftNameValid;
   const isSpecsValid =
-    isSurprise || (isSpecsEnabled && (specifications.trim().length >= 3 || isNA(specifications)));
+    isSurprise ||
+    (isSpecsEnabled &&
+      (specifications.trim().length >= 3 || isNA(specifications)) &&
+      specifications.trim().length <= FIELD_LIMITS.SPECIFICATIONS_MAX);
 
   // Step 3: Procurement Source - Enabled ONLY after gift name & specifications are valid (disabled in Kahit Ano)
   const isProcurementEnabled = !isSurprise && isSpecsValid;
   const isProcurementValid =
-    isSurprise || (isProcurementEnabled && (procurementSource.trim().length >= 3 || isNA(procurementSource)));
+    isSurprise ||
+    (isProcurementEnabled &&
+      (procurementSource.trim().length >= 3 || isNA(procurementSource)) &&
+      procurementSource.trim().length <= FIELD_LIMITS.PROCUREMENT_SOURCE_MAX);
 
   // Step 4: Unit Price and Quantity - Enabled ONLY after preceding required fields are valid (enabled in Kahit Ano)
   const isNumericFieldsEnabled = isSurprise || isProcurementValid;
+  const priceValidation = validateUnitPrice(unitPrice);
+  const isPriceValid = isNumericFieldsEnabled && priceValidation.isValid;
 
-  // Step 5: Additional Notes - Enabled when permitted by progression rules
+  const quantityValidation = validateQuantity(quantity);
+  const isQuantityValid = isNumericFieldsEnabled && quantityValidation.isValid;
+
+  // Step 5: Additional Notes - Required for all gifts (min 3 chars or N/A, max 500)
   const isNotesEnabled = isNumericFieldsEnabled;
+  const isNotesValid =
+    isNotesEnabled &&
+    notes.trim().length > 0 &&
+    (notes.trim().length >= 3 || isNA(notes)) &&
+    notes.trim().length <= FIELD_LIMITS.NOTES_MAX;
+
+  // Form Validity for Agreement Checkbox:
+  // Checkbox must stay disabled until all required fields are complete and valid
+  const isFormCompleteAndValid =
+    isGiftNameValid &&
+    isSpecsValid &&
+    isProcurementValid &&
+    isPriceValid &&
+    isQuantityValid &&
+    isNotesValid;
+
+  // Scroll to document top on mount so users land at the very top of the form
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
+
+  // If form becomes incomplete or invalid after agreement was checked, uncheck it automatically
+  useEffect(() => {
+    if (!isFormCompleteAndValid && agreedToRules) {
+      setAgreedToRules(false);
+    }
+  }, [isFormCompleteAndValid, agreedToRules]);
+
+  // Track if user has modified form values from initial baseline
+  const isDirty = useMemo(() => {
+    const baseGiftName = existing?.giftName ?? '';
+    const basePrice = existing?.unitPrice ? existing.unitPrice.toString() : '500';
+    const baseQty = existing?.quantity ?? 1;
+    const baseSurprise = existing?.isSurprise ?? false;
+    const baseSpecs = existing?.specifications ?? '';
+    const baseProc = existing?.procurementSource ?? '';
+    const baseNotes = existing?.notes ?? '';
+
+    return (
+      giftName !== baseGiftName ||
+      unitPrice !== basePrice ||
+      quantity !== baseQty ||
+      isSurprise !== baseSurprise ||
+      specifications !== baseSpecs ||
+      procurementSource !== baseProc ||
+      notes !== baseNotes ||
+      agreedToRules !== false
+    );
+  }, [existing, giftName, unitPrice, quantity, isSurprise, specifications, procurementSource, notes, agreedToRules]);
+
+  // Warn before leaving the page if unsaved changes exist
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isDirty && !isSubmitting && !confirmedSuccess) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty, isSubmitting, confirmedSuccess]);
+
+  // Handle Reset button action (does not modify database; prompts if form is dirty)
+  const handleReset = () => {
+    if (isSubmitting) return;
+
+    if (isDirty) {
+      const confirmed = window.confirm(
+        'Reset all entered details? Any unsaved changes in this form will be cleared.'
+      );
+      if (!confirmed) return;
+    }
+
+    // Restore baseline state
+    const baseGiftName = existing?.giftName ?? '';
+    const basePrice = existing?.unitPrice ? existing.unitPrice.toString() : '500';
+    const baseQty = existing?.quantity ?? 1;
+    const baseSurprise = existing?.isSurprise ?? false;
+    const baseSpecs = existing?.specifications ?? '';
+    const baseProc = existing?.procurementSource ?? '';
+    const baseNotes = existing?.notes ?? '';
+
+    setGiftName(baseGiftName);
+    setUnitPrice(basePrice);
+    setQuantity(baseQty);
+    setIsSurprise(baseSurprise);
+    setSpecifications(baseSpecs);
+    setProcurementSource(baseProc);
+    setNotes(baseNotes);
+
+    setAgreedToRules(false);
+    setValidationErrors({});
+    setTouched({});
+    setServerError(null);
+    setConfirmedSuccess(null);
+
+    // Return focus to the first form field
+    giftNameInputRef.current?.focus();
+  };
 
   // Calculations per README formula:
   // Total cost = unit price * quantity
@@ -1071,14 +1184,48 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             </li>
           </ul>
 
+          {/* Agreement Helper Message */}
+          <div
+            className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
+              !isFormCompleteAndValid
+                ? 'bg-amber-50/70 border-amber-200 text-amber-800'
+                : !agreedToRules
+                ? 'bg-blue-50 border-blue-200 text-blue-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
+            {!isFormCompleteAndValid ? (
+              <>
+                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Complete all required fields above to unlock the family agreement.</span>
+              </>
+            ) : !agreedToRules ? (
+              <>
+                <Info className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>All required fields are complete! Please review the terms above and check the box below to agree.</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Rules agreed! You can now submit your wishlist.</span>
+              </>
+            )}
+          </div>
+
           <div className="pt-2 border-t border-[#E7E0D5]">
-            <label className="flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
+            <label
+              className={`flex items-start sm:items-center gap-2.5 select-none ${
+                !isFormCompleteAndValid ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+              }`}
+            >
               <input
                 type="checkbox"
                 id="rulesAgreementCheckbox"
                 ref={rulesCheckboxRef}
+                disabled={!isFormCompleteAndValid}
                 checked={agreedToRules}
                 onChange={(e) => {
+                  if (!isFormCompleteAndValid) return;
                   setAgreedToRules(e.target.checked);
                   if (validationErrors.agreement) {
                     setValidationErrors((prev) => ({ ...prev, agreement: '' }));
@@ -1086,9 +1233,15 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 }}
                 aria-invalid={!!validationErrors.agreement}
                 aria-describedby={validationErrors.agreement ? 'rulesAgreement-error' : undefined}
-                className="mt-0.5 sm:mt-0 w-4 h-4 text-[#0f4c3a] border-stone-300 rounded focus:ring-[#0f4c3a] cursor-pointer"
+                className={`mt-0.5 sm:mt-0 w-4 h-4 text-[#0f4c3a] border-stone-300 rounded focus:ring-[#0f4c3a] ${
+                  !isFormCompleteAndValid ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                }`}
               />
-              <span className="text-xs font-bold text-stone-800">
+              <span
+                className={`text-xs font-bold ${
+                  !isFormCompleteAndValid ? 'text-stone-400' : 'text-stone-800'
+                }`}
+              >
                 I have read and agree to the family gift exchange rules.
               </span>
             </label>
@@ -1101,32 +1254,55 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </div>
         </div>
 
-        {/* Submit Actions */}
-        <div className="pt-4 border-t border-stone-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="text-xs text-stone-500 text-center sm:text-left">
+        {/* Action Buttons: Reset, Back to Top, and Submit */}
+        <div className="pt-4 border-t border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <span className="text-xs text-stone-500 text-center sm:text-left order-2 sm:order-1">
             Your wishlist will appear in the family catalog immediately upon saving.
           </span>
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className={`w-full sm:w-auto px-6 py-3 font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer ${
-              !isSubmitting
-                ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white hover:shadow-lg'
-                : 'bg-stone-300 text-stone-500 cursor-not-allowed opacity-75'
-            }`}
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 text-amber-300 animate-spin" />
-                <span>Saving to Catalog...</span>
-              </>
-            ) : (
-              <>
-                <Gift className="w-4 h-4 text-amber-300" />
-                <span>{existing ? 'Update & Save Wishlist' : 'Save & Share My Wishlist'}</span>
-              </>
-            )}
-          </button>
+
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 order-1 sm:order-2">
+            {/* Reset Button */}
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleReset}
+              className={`px-4 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-1.5 cursor-pointer ${
+                isSubmitting
+                  ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed'
+                  : 'bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 hover:border-rose-300 active:scale-95'
+              }`}
+              title="Reset all form fields to initial values"
+            >
+              <RotateCcw className="w-4 h-4 text-stone-500" />
+              <span>Reset</span>
+            </button>
+
+            {/* Back to Top Button */}
+            <BackToTopButton variant="inline" label="Top" />
+
+            {/* Submit Button */}
+            <button
+              type="submit"
+              disabled={!isFormCompleteAndValid || !agreedToRules || isSubmitting}
+              className={`px-5 sm:px-6 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${
+                isFormCompleteAndValid && agreedToRules && !isSubmitting
+                  ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white hover:shadow-lg cursor-pointer active:scale-95'
+                  : 'bg-stone-300 text-stone-500 cursor-not-allowed opacity-75'
+              }`}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 text-amber-300 animate-spin" />
+                  <span>Saving to Catalog...</span>
+                </>
+              ) : (
+                <>
+                  <Gift className="w-4 h-4 text-amber-300" />
+                  <span>{existing ? 'Update & Save Wishlist' : 'Save & Share My Wishlist'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
 

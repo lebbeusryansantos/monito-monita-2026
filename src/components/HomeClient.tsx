@@ -42,6 +42,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           setCurrentParticipant(found);
           if (searchParam) {
             setActiveTab('submit');
+            window.scrollTo({ top: 0, behavior: 'instant' });
           }
         }
       }
@@ -49,6 +50,11 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       // Safe fallback for SSR or restricted browser environments
     }
   }, [participants]);
+
+  // Always scroll to top when changing tabs so the user lands cleanly at the top of the destination view
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [activeTab]);
 
   // Handle participant login from selection screen ("Choose Your Name")
   const handleLoginSuccess = (p: Participant) => {
@@ -64,6 +70,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       // Safe fallback
     }
     setActiveTab('submit');
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   // Direct submission flow: bypasses "Choose Your Name" when clicking "Are you X? Submit here ->"
@@ -81,6 +88,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       }
     }
     setActiveTab('submit');
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   const handleLogout = () => {
