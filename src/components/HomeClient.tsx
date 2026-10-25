@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Navbar } from './Navbar';
 import { FamilyCatalog } from './FamilyCatalog';
 import { PinLogin } from './PinLogin';
@@ -31,16 +31,68 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Compute counts
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
 
-  // Handle participant login from selection screen
+  // Restore selected participant from URL query param (?participant=) or sessionStorage on mount
+  useEffect(() => {
+    try {
+      const searchParam = new URLSearchParams(window.location.search).get('participant');
+      const savedId = searchParam || sessionStorage.getItem('mm_selected_participant_id');
+      if (savedId) {
+        const found = participants.find((p) => p.id === savedId);
+        if (found) {
+          setCurrentParticipant(found);
+          if (searchParam) {
+            setActiveTab('submit');
+          }
+        }
+      }
+    } catch {
+      // Safe fallback for SSR or restricted browser environments
+    }
+  }, [participants]);
+
+  // Handle participant login from selection screen ("Choose Your Name")
   const handleLoginSuccess = (p: Participant) => {
     // Find freshest participant instance from state
     const fresh = participants.find((item) => item.id === p.id) || p;
     setCurrentParticipant(fresh);
+    try {
+      sessionStorage.setItem('mm_selected_participant_id', fresh.id);
+      const url = new URL(window.location.href);
+      url.searchParams.set('participant', fresh.id);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Safe fallback
+    }
+    setActiveTab('submit');
+  };
+
+  // Direct submission flow: bypasses "Choose Your Name" when clicking "Are you X? Submit here ->"
+  const handleOpenSubmitWishlist = (p?: Participant) => {
+    if (p) {
+      const fresh = participants.find((item) => item.id === p.id) || p;
+      setCurrentParticipant(fresh);
+      try {
+        sessionStorage.setItem('mm_selected_participant_id', fresh.id);
+        const url = new URL(window.location.href);
+        url.searchParams.set('participant', fresh.id);
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Safe fallback
+      }
+    }
     setActiveTab('submit');
   };
 
   const handleLogout = () => {
     setCurrentParticipant(null);
+    try {
+      sessionStorage.removeItem('mm_selected_participant_id');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('participant');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Safe fallback
+    }
   };
 
   // Participant saves/updates wishlist (directly published to family catalog)
@@ -172,7 +224,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           <FamilyCatalog
             participants={participants}
             groups={groups}
-            onOpenSubmitWishlist={() => setActiveTab('submit')}
+            onOpenSubmitWishlist={handleOpenSubmitWishlist}
           />
         )}
 
@@ -186,6 +238,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
               />
             ) : (
               <WishlistForm
+                key={currentParticipant.id}
                 participant={currentParticipant}
                 onSaveWishlist={handleSaveWishlist}
                 onBackToCatalog={() => setActiveTab('catalog')}

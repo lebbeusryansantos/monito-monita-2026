@@ -9,7 +9,7 @@ import { GiftDetailModal } from './GiftDetailModal';
 interface FamilyCatalogProps {
   participants: Participant[];
   groups: FamilyGroup[];
-  onOpenSubmitWishlist: () => void;
+  onOpenSubmitWishlist: (participant?: Participant) => void;
 }
 
 export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
@@ -125,7 +125,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </div>
 
           <button
-            onClick={onOpenSubmitWishlist}
+            onClick={() => onOpenSubmitWishlist()}
             className="w-full sm:w-auto px-4 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
           >
             <Gift className="w-4 h-4" />
@@ -266,7 +266,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 
                 {/* Direct Action for this participant */}
                 <button
-                  onClick={onOpenSubmitWishlist}
+                  onClick={() => onOpenSubmitWishlist(p)}
                   className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center"
                 >
                   <Gift className="w-3.5 h-3.5 text-[#991b1b] shrink-0" />
@@ -310,6 +310,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           onClose={() => setActiveModalData(null)}
           participant={activeModalData.participant}
           item={activeModalData.item}
+          onEditWishlist={(participant) => onOpenSubmitWishlist(participant)}
         />
       )}
     </div>

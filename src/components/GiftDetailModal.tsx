@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, ExternalLink, AlertCircle, CheckCircle2, Store, Tag, Sparkles } from 'lucide-react';
+import { X, ExternalLink, AlertCircle, CheckCircle2, Store, Tag, Sparkles, Gift } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 
 interface GiftDetailModalProps {
@@ -9,6 +9,7 @@ interface GiftDetailModalProps {
   onClose: () => void;
   participant: Participant;
   item: WishlistItem;
+  onEditWishlist?: (participant: Participant) => void;
 }
 
 export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
@@ -16,6 +17,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
   onClose,
   participant,
   item,
+  onEditWishlist,
 }) => {
   if (!isOpen) return null;
 
@@ -168,7 +170,22 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="bg-stone-50 px-4 sm:px-6 py-3 border-t border-stone-200 flex justify-end shrink-0">
+        <div className="bg-stone-50 px-4 sm:px-6 py-3 border-t border-stone-200 flex flex-col sm:flex-row items-center justify-between gap-2 shrink-0">
+          {onEditWishlist ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEditWishlist(participant);
+              }}
+              className="w-full sm:w-auto px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer text-center inline-flex items-center justify-center gap-1.5"
+            >
+              <Gift className="w-3.5 h-3.5 text-[#991b1b] shrink-0" />
+              <span>Are you {participant.name}? Edit wishlist &rarr;</span>
+            </button>
+          ) : (
+            <div />
+          )}
           <button
             onClick={onClose}
             className="w-full sm:w-auto px-5 py-2.5 bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer text-center"
