@@ -97,24 +97,28 @@ interface SanitizedWishlistPayload {
   notes?: string;
 }
 
+import {
+  validateTextField,
+  validateUnitPrice,
+  validateQuantity,
+  isNA,
+  FIELD_LIMITS,
+} from '../../lib/utils/validation';
+
 /**
  * Server-side validation and field allowlisting.
  *
  * Security & Integrity guarantees:
- * - Re-validates every field regardless of client-side validation.
+ * - Re-validates every field independently of client-side validation.
  * - Strips any unauthorized fields (organizer_note, status, total_cost, excess, fulfillment).
- * - Enforces roster ID membership, string lengths, numeric ranges, and URL formats.
- * - Accepts and normalizes "N/A" for optional fields to null.
- *
- * Note on Identity Boundary:
- * Validating the participant ID against the official roster proves that the ID is valid
- * and registered, but DOES NOT cryptographically prove that the requester is that person.
- * Under the family honor system, this is an accidental-edit safeguard, not authenticated identity.
+ * - Enforces roster ID membership, string lengths, numeric ranges (price 1-9999.99, qty 1-10), and decimal limits.
+ * - Enforces min 3 chars on required text fields and accepts/normalizes "N/A" to null.
+ * - Enforces Kahit Ano rules: normalizes to "Kahit ano", nulls specifications & procurement.
  */
 function validateAndSanitize(
   input: SubmitWishlistInput
 ): { isValid: true; sanitized: SanitizedWishlistPayload } | { isValid: false; error: string } {
-  // 1. Participant ID format verification against the official 29-member roster set
+  // 1. Participant ID format verification against official 29-member roster set
   if (!input.participantId || typeof input.participantId !== 'string') {
     return { isValid: false, error: 'Participant identifier is required.' };
   }
@@ -134,80 +138,141 @@ function validateAndSanitize(
     };
   }
 
-  // 3. Gift Name Validation
-  let candidateGiftName = input.giftName;
-  if (!candidateGiftName || typeof candidateGiftName !== 'string' || !candidateGiftName.trim()) {
-    if (input.isSurprise === true) {
-      candidateGiftName = 'Surprise / Kahit Ano';
-    } else {
-      return { isValid: false, error: 'Gift item name is required.' };
+  // 3. Kahit Ano vs Specific Gift Detection
+  const rawGiftName = typeof input.giftName === 'string' ? input.giftName.trim() : '';
+  const hasGeneralTerm = isGeneralPreference(rawGiftName, false);
+  const isSurpriseRequested = Boolean(input.isSurprise);
+
+  // A submission is genuine Kahit Ano if:
+  // - giftName is a general preference term ("kahit ano", "surprise", etc.), OR
+  // - isSurprise is true AND (rawGiftName === '' || hasGeneralTerm || rawGiftName.toLowerCase() === 'kahit ano')
+  // Specific items (e.g. "PlayStation 5") cannot bypass specifications simply by setting isSurprise=true.
+  const isGenuineKahitAno =
+    hasGeneralTerm ||
+    (isSurpriseRequested && (!rawGiftName || hasGeneralTerm || rawGiftName.toLowerCase() === 'kahit ano'));
+
+  let finalGiftName: string;
+  let finalIsSurprise: boolean;
+  let finalSpecifications: string | undefined = undefined;
+  let finalProcurementSource: string | undefined = undefined;
+  let finalNotes: string | undefined = undefined;
+
+  if (isGenuineKahitAno) {
+    finalGiftName = 'Kahit ano';
+    finalIsSurprise = true;
+    finalSpecifications = undefined;
+    finalProcurementSource = undefined;
+
+    // Optional Notes for Kahit Ano
+    if (input.notes !== undefined && input.notes !== null) {
+      if (typeof input.notes !== 'string') {
+        return { isValid: false, error: 'Additional notes must be a string.' };
+      }
+      const trimmedNotes = input.notes.trim();
+      if (trimmedNotes.length > FIELD_LIMITS.NOTES_MAX) {
+        return {
+          isValid: false,
+          error: `Additional notes must be ${FIELD_LIMITS.NOTES_MAX} characters or less.`,
+        };
+      }
+      if (trimmedNotes && !isNA(trimmedNotes)) {
+        finalNotes = trimmedNotes;
+      }
+    }
+  } else {
+    // Specific Item Validation
+    finalIsSurprise = false;
+
+    // 3A. Gift Item Name
+    const giftValidation = validateTextField(rawGiftName, {
+      minLength: 3,
+      maxLength: FIELD_LIMITS.GIFT_NAME_MAX,
+      allowNA: false,
+      fieldName: 'Gift item name',
+    });
+    if (!giftValidation.isValid) {
+      return { isValid: false, error: giftValidation.error || 'Gift item name must be at least 3 characters.' };
+    }
+    finalGiftName = giftValidation.trimmed;
+
+    // 3B. Technical Specifications (Required for specific gift, min 3 chars, N/A is valid)
+    if (!input.specifications || typeof input.specifications !== 'string') {
+      return {
+        isValid: false,
+        error: 'Technical specifications are required. Enter specific details or "N/A" if none.',
+      };
+    }
+    const specsValidation = validateTextField(input.specifications, {
+      minLength: 3,
+      maxLength: FIELD_LIMITS.SPECIFICATIONS_MAX,
+      allowNA: true,
+      fieldName: 'Technical specifications',
+    });
+    if (!specsValidation.isValid) {
+      return {
+        isValid: false,
+        error: specsValidation.error || 'Technical specifications must be at least 3 characters (or "N/A").',
+      };
+    }
+    finalSpecifications = isNA(specsValidation.trimmed) ? undefined : specsValidation.trimmed;
+
+    // 3C. Procurement Source (Required for specific gift, min 3 chars, N/A is valid)
+    if (!input.procurementSource || typeof input.procurementSource !== 'string') {
+      return {
+        isValid: false,
+        error: 'Procurement source is required. Enter store name, online link, or "N/A" if none.',
+      };
+    }
+    const sourceValidation = validateTextField(input.procurementSource, {
+      minLength: 3,
+      maxLength: FIELD_LIMITS.PROCUREMENT_SOURCE_MAX,
+      allowNA: true,
+      fieldName: 'Procurement source',
+    });
+    if (!sourceValidation.isValid) {
+      return {
+        isValid: false,
+        error: sourceValidation.error || 'Procurement source must be at least 3 characters (or "N/A").',
+      };
+    }
+    finalProcurementSource = isNA(sourceValidation.trimmed) ? undefined : sourceValidation.trimmed;
+
+    // 3D. Additional Notes (Optional)
+    if (input.notes !== undefined && input.notes !== null) {
+      if (typeof input.notes !== 'string') {
+        return { isValid: false, error: 'Additional notes must be a string.' };
+      }
+      const trimmedNotes = input.notes.trim();
+      if (trimmedNotes.length > FIELD_LIMITS.NOTES_MAX) {
+        return {
+          isValid: false,
+          error: `Additional notes must be ${FIELD_LIMITS.NOTES_MAX} characters or less.`,
+        };
+      }
+      if (trimmedNotes && !isNA(trimmedNotes)) {
+        finalNotes = trimmedNotes;
+      }
     }
   }
-  const trimmedGiftName = candidateGiftName.trim();
-  if (trimmedGiftName.length > 150) {
-    return { isValid: false, error: 'Gift item name must be 150 characters or less.' };
-  }
 
-  // 4. Unit Price Validation
-  const price = Number(input.unitPrice);
-  if (isNaN(price) || !isFinite(price) || price < 0) {
-    return { isValid: false, error: 'Unit price must be a valid non-negative number.' };
+  // 4. Unit Price Validation (Applies to all: min 1, max 9999.99, max 2 decimals)
+  const priceValidation = validateUnitPrice(input.unitPrice);
+  if (!priceValidation.isValid) {
+    return { isValid: false, error: priceValidation.error || 'Please enter a valid price amount.' };
   }
-  if (price > 50000) {
-    return { isValid: false, error: 'Unit price exceeds the maximum allowable threshold (₱50,000).' };
-  }
+  const finalUnitPrice = priceValidation.parsedNumber;
 
-  // 5. Quantity Validation
-  const qty = Number(input.quantity);
-  if (isNaN(qty) || !Number.isInteger(qty) || qty < 1) {
-    return { isValid: false, error: 'Quantity must be a whole number of at least 1.' };
+  // 5. Quantity Validation (Applies to all: integer 1 to 10)
+  const qtyValidation = validateQuantity(input.quantity);
+  if (!qtyValidation.isValid) {
+    return { isValid: false, error: qtyValidation.error || 'Please enter a valid quantity.' };
   }
-  if (qty > 100) {
-    return { isValid: false, error: 'Quantity cannot exceed 100 units.' };
-  }
+  const finalQuantity = qtyValidation.parsedNumber;
 
-  // 6. Required Detail Fields Validation (Specifications, Procurement Source, Buyer Notes)
-  // All three fields are required: users must enter actual information or "N/A" (any capitalization)
-  if (!input.specifications || typeof input.specifications !== 'string' || !input.specifications.trim()) {
-    return {
-      isValid: false,
-      error: 'Technical specifications are required. Enter specific details or "N/A" if you have no preference.',
-    };
-  }
-  const rawSpecifications = input.specifications.trim();
-  if (rawSpecifications.length > 500) {
-    return { isValid: false, error: 'Specifications must be 500 characters or less.' };
-  }
-  const specifications = normalizeOptionalText(rawSpecifications);
-
-  if (!input.procurementSource || typeof input.procurementSource !== 'string' || !input.procurementSource.trim()) {
-    return {
-      isValid: false,
-      error: 'Procurement source is required. Enter a store, online link, or "N/A" if you have no preference.',
-    };
-  }
-  const rawProcurementSource = input.procurementSource.trim();
-  if (rawProcurementSource.length > 500) {
-    return { isValid: false, error: 'Procurement source must be 500 characters or less.' };
-  }
-  const procurementSource = normalizeOptionalText(rawProcurementSource);
-
-  if (!input.notes || typeof input.notes !== 'string' || !input.notes.trim()) {
-    return {
-      isValid: false,
-      error: 'Additional notes for buyer are required. Enter special instructions or "N/A" if none.',
-    };
-  }
-  const rawNotes = input.notes.trim();
-  if (rawNotes.length > 1000) {
-    return { isValid: false, error: 'Additional notes must be 1000 characters or less.' };
-  }
-  const notes = normalizeOptionalText(rawNotes);
-
-  // 7. Image URL Validation (Optional / Clean legacy data)
+  // 6. Image URL Validation (Legacy field, optional for specific items, cleared for Kahit Ano)
   let validatedImageUrl: string | undefined = undefined;
-  const rawImageUrl = normalizeOptionalText(input.imageUrl);
-  if (rawImageUrl) {
+  if (!isGenuineKahitAno && input.imageUrl && typeof input.imageUrl === 'string') {
+    const rawImageUrl = input.imageUrl.trim();
     if (rawImageUrl.length > 1000) {
       return { isValid: false, error: 'Image URL must be 1000 characters or less.' };
     }
@@ -218,7 +283,10 @@ function validateAndSanitize(
       }
       validatedImageUrl = rawImageUrl;
     } catch {
-      return { isValid: false, error: 'Visual reference image must be a valid web URL (e.g. https://...).' };
+      return {
+        isValid: false,
+        error: 'Visual reference image must be a valid web URL (e.g. https://...).',
+      };
     }
   }
 
@@ -226,14 +294,14 @@ function validateAndSanitize(
     isValid: true,
     sanitized: {
       participantId: cleanId,
-      giftName: trimmedGiftName,
-      unitPrice: Math.round(price * 100) / 100, // round to 2 decimals
-      quantity: qty,
-      isSurprise: Boolean(input.isSurprise),
-      specifications: specifications || undefined,
-      procurementSource: procurementSource || undefined,
+      giftName: finalGiftName,
+      unitPrice: finalUnitPrice,
+      quantity: finalQuantity,
+      isSurprise: finalIsSurprise,
+      specifications: finalSpecifications,
+      procurementSource: finalProcurementSource,
       imageUrl: validatedImageUrl,
-      notes: notes || undefined,
+      notes: finalNotes,
     },
   };
 }

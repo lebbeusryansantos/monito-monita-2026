@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Gift,
   Sparkles,
@@ -15,6 +15,7 @@ import {
   Loader2,
   Info,
   X,
+  Lock,
 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 import {
@@ -23,6 +24,12 @@ import {
   SubmitWishlistInput,
 } from '../app/actions/wishlist';
 import { isGeneralPreference, normalizeOptionalText } from '../lib/utils/preference';
+import {
+  isNA,
+  FIELD_LIMITS,
+  validateUnitPrice,
+  validateQuantity,
+} from '../lib/utils/validation';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -39,24 +46,28 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 }) => {
   const existing = participant.activeWishlist;
 
-  const [isSurprise, setIsSurprise] = useState<boolean>(existing?.isSurprise ?? false);
-  const [giftName, setGiftName] = useState<string>(existing?.giftName ?? '');
+  const isInitialSurprise = existing?.isSurprise ?? false;
+  const [isSurprise, setIsSurprise] = useState<boolean>(isInitialSurprise);
+  const [giftName, setGiftName] = useState<string>(
+    isInitialSurprise ? (existing?.giftName || 'Kahit ano') : (existing?.giftName ?? '')
+  );
   const [unitPrice, setUnitPrice] = useState<string>(
     existing ? existing.unitPrice.toString() : '500'
   );
   const [quantity, setQuantity] = useState<number>(existing?.quantity ?? 1);
   const [specifications, setSpecifications] = useState<string>(
-    existing?.specifications ?? ''
+    isInitialSurprise ? '' : (existing?.specifications ?? '')
   );
   const [procurementSource, setProcurementSource] = useState<string>(
-    existing?.procurementSource ?? ''
+    isInitialSurprise ? '' : (existing?.procurementSource ?? '')
   );
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
 
-  // UI state
+  // UI & Validation state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [agreedToRules, setAgreedToRules] = useState<boolean>(false);
   const [validationErrors, setValidationErrors] = useState<{ [key: string]: string }>({});
+  const [touched, setTouched] = useState<{ [key: string]: boolean }>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pendingOverwrite, setPendingOverwrite] = useState<ExistingWishlistSummary | null>(null);
   const [confirmedSuccess, setConfirmedSuccess] = useState<{
@@ -64,6 +75,35 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     message: string;
     isMockFallback?: boolean;
   } | null>(null);
+
+  // Field DOM References for Auto-focus on invalid fields
+  const giftNameInputRef = useRef<HTMLInputElement>(null);
+  const specificationsInputRef = useRef<HTMLInputElement>(null);
+  const procurementSourceInputRef = useRef<HTMLInputElement>(null);
+  const unitPriceInputRef = useRef<HTMLInputElement>(null);
+  const quantityInputRef = useRef<HTMLInputElement>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
+  const rulesCheckboxRef = useRef<HTMLInputElement>(null);
+
+  // Progressive Unlocking Logic:
+  // Step 1: Gift Item Name - Valid if in Kahit Ano mode OR trimmed length >= 3
+  const isGiftNameValid = isSurprise || giftName.trim().length >= 3;
+
+  // Step 2: Technical Specifications - Enabled ONLY after gift item name is valid (disabled in Kahit Ano)
+  const isSpecsEnabled = !isSurprise && isGiftNameValid;
+  const isSpecsValid =
+    isSurprise || (isSpecsEnabled && (specifications.trim().length >= 3 || isNA(specifications)));
+
+  // Step 3: Procurement Source - Enabled ONLY after gift name & specifications are valid (disabled in Kahit Ano)
+  const isProcurementEnabled = !isSurprise && isSpecsValid;
+  const isProcurementValid =
+    isSurprise || (isProcurementEnabled && (procurementSource.trim().length >= 3 || isNA(procurementSource)));
+
+  // Step 4: Unit Price and Quantity - Enabled ONLY after preceding required fields are valid (enabled in Kahit Ano)
+  const isNumericFieldsEnabled = isSurprise || isProcurementValid;
+
+  // Step 5: Additional Notes - Enabled when permitted by progression rules
+  const isNotesEnabled = isNumericFieldsEnabled;
 
   // Calculations per README formula:
   // Total cost = unit price * quantity
@@ -73,13 +113,13 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const totalCost = isValidPrice ? parsedPrice * quantity : 0;
   const excess = isValidPrice ? Math.max(0, totalCost - 500) : 0;
 
-  // Handle Surprise Clause Toggle with "Kahit ano" stale details clearing
+  // Handle Surprise Clause Toggle with Kahit Ano rules
   const handleToggleSurprise = (checked: boolean) => {
     setIsSurprise(checked);
     if (checked) {
       // 1. Enabling Kahit Ano:
-      // Clear existing Gift Item Name immediately
-      setGiftName('');
+      // Set Gift Item Name to the exact visible value "Kahit ano"
+      setGiftName('Kahit ano');
       // Set Unit Price to ₱500 default (user can still edit)
       setUnitPrice('500');
       // Reset Quantity to 1
@@ -89,39 +129,183 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setProcurementSource('');
       // Preserve custom buyer notes (notes field left untouched)
       setValidationErrors({});
+      setTouched({});
     } else {
       // 2. Disabling Kahit Ano:
-      // Keep Gift Item Name blank
+      // Clear Gift Item Name rather than restoring stale values
       setGiftName('');
-      // Keep Unit Price at ₱500 unless user changed it while toggle was enabled (do not touch unitPrice)
-      // Keep Quantity at 1 unless user changed it while toggle was enabled (do not touch quantity)
       // Keep Technical Specifications and Procurement Source blank
       setSpecifications('');
       setProcurementSource('');
       // Preserve Additional Notes for Buyer (do not touch notes)
-      // Do not restore any stale values from the previously saved specific item
+      // Keep price and quantity consistent
       setValidationErrors({});
+      setTouched({});
     }
   };
 
-  // Handle Gift Name Change with "Kahit ano" detection
+  // Handle Gift Name Change with dynamic clearing of dependent errors
   const handleGiftNameChange = (newName: string) => {
     setGiftName(newName);
-    if (validationErrors.giftName) {
-      setValidationErrors((prev) => ({ ...prev, giftName: '' }));
-    }
-    // When changing to a general preference (e.g., "Kahit ano") from an existing specific item,
-    // clear previous item-specific details so stale info does not remain attached.
-    if (
-      isGeneralPreference(newName, isSurprise) &&
-      existing &&
-      !isGeneralPreference(existing.giftName, existing.isSurprise)
-    ) {
-      if (specifications === (existing.specifications ?? '')) {
-        setSpecifications('');
+
+    if (newName.trim().length >= 3 || isSurprise) {
+      if (validationErrors.giftName) {
+        setValidationErrors((prev) => ({ ...prev, giftName: '' }));
       }
-      if (procurementSource === (existing.procurementSource ?? '')) {
-        setProcurementSource('');
+    } else if (touched.giftName) {
+      if (!newName.trim()) {
+        setValidationErrors((prev) => ({ ...prev, giftName: 'Please fill this up.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, giftName: 'Enter at least 3 characters.' }));
+      }
+    }
+
+    // Cascade: If upstream gift name becomes invalid, clear errors on dependent fields
+    if (!isSurprise && newName.trim().length < 3) {
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.specifications;
+        delete next.procurementSource;
+        delete next.unitPrice;
+        delete next.quantity;
+        return next;
+      });
+    }
+  };
+
+  // Handle Specifications Change
+  const handleSpecificationsChange = (newSpecs: string) => {
+    setSpecifications(newSpecs);
+
+    if (newSpecs.trim().length >= 3 || isNA(newSpecs)) {
+      if (validationErrors.specifications) {
+        setValidationErrors((prev) => ({ ...prev, specifications: '' }));
+      }
+    } else if (touched.specifications) {
+      if (!newSpecs.trim()) {
+        setValidationErrors((prev) => ({ ...prev, specifications: 'Please fill this up.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, specifications: 'Enter at least 3 characters.' }));
+      }
+    }
+
+    // Cascade: If specs becomes invalid, clear errors on dependent procurement and price
+    if (!isSurprise && newSpecs.trim().length < 3 && !isNA(newSpecs)) {
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.procurementSource;
+        delete next.unitPrice;
+        delete next.quantity;
+        return next;
+      });
+    }
+  };
+
+  // Handle Procurement Source Change
+  const handleProcurementChange = (newSource: string) => {
+    setProcurementSource(newSource);
+
+    if (newSource.trim().length >= 3 || isNA(newSource)) {
+      if (validationErrors.procurementSource) {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: '' }));
+      }
+    } else if (touched.procurementSource) {
+      if (!newSource.trim()) {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: 'Please fill this up.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: 'Enter at least 3 characters.' }));
+      }
+    }
+
+    // Cascade: If procurement becomes invalid, clear errors on dependent price/quantity
+    if (!isSurprise && newSource.trim().length < 3 && !isNA(newSource)) {
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.unitPrice;
+        delete next.quantity;
+        return next;
+      });
+    }
+  };
+
+  // Handle Unit Price Change
+  const handlePriceChange = (newPrice: string) => {
+    setUnitPrice(newPrice);
+    const valResult = validateUnitPrice(newPrice);
+    if (valResult.isValid) {
+      if (validationErrors.unitPrice) {
+        setValidationErrors((prev) => ({ ...prev, unitPrice: '' }));
+      }
+    } else if (touched.unitPrice) {
+      setValidationErrors((prev) => ({ ...prev, unitPrice: valResult.error || 'Please fill this up.' }));
+    }
+  };
+
+  // Handle Quantity Change
+  const handleQuantityChange = (newQty: number) => {
+    setQuantity(newQty);
+    const valResult = validateQuantity(newQty);
+    if (valResult.isValid) {
+      if (validationErrors.quantity) {
+        setValidationErrors((prev) => ({ ...prev, quantity: '' }));
+      }
+    } else if (touched.quantity) {
+      setValidationErrors((prev) => ({ ...prev, quantity: valResult.error || 'Quantity must be at least 1.' }));
+    }
+  };
+
+  // Handle OnBlur Validation
+  const handleBlur = (field: 'giftName' | 'specifications' | 'procurementSource' | 'unitPrice' | 'quantity') => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+
+    if (field === 'giftName' && !isSurprise) {
+      const trimmed = giftName.trim();
+      if (!trimmed) {
+        setValidationErrors((prev) => ({ ...prev, giftName: 'Please fill this up.' }));
+      } else if (trimmed.length < 3) {
+        setValidationErrors((prev) => ({ ...prev, giftName: 'Enter at least 3 characters.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, giftName: '' }));
+      }
+    }
+
+    if (field === 'specifications' && isSpecsEnabled) {
+      const trimmed = specifications.trim();
+      if (!trimmed) {
+        setValidationErrors((prev) => ({ ...prev, specifications: 'Please fill this up.' }));
+      } else if (trimmed.length < 3 && !isNA(trimmed)) {
+        setValidationErrors((prev) => ({ ...prev, specifications: 'Enter at least 3 characters.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, specifications: '' }));
+      }
+    }
+
+    if (field === 'procurementSource' && isProcurementEnabled) {
+      const trimmed = procurementSource.trim();
+      if (!trimmed) {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: 'Please fill this up.' }));
+      } else if (trimmed.length < 3 && !isNA(trimmed)) {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: 'Enter at least 3 characters.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, procurementSource: '' }));
+      }
+    }
+
+    if (field === 'unitPrice' && isNumericFieldsEnabled) {
+      const priceVal = validateUnitPrice(unitPrice);
+      if (!priceVal.isValid) {
+        setValidationErrors((prev) => ({ ...prev, unitPrice: priceVal.error || 'Please fill this up.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, unitPrice: '' }));
+      }
+    }
+
+    if (field === 'quantity' && isNumericFieldsEnabled) {
+      const qtyVal = validateQuantity(quantity);
+      if (!qtyVal.isValid) {
+        setValidationErrors((prev) => ({ ...prev, quantity: qtyVal.error || 'Quantity must be at least 1.' }));
+      } else {
+        setValidationErrors((prev) => ({ ...prev, quantity: '' }));
       }
     }
   };
@@ -130,38 +314,76 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const validateForm = () => {
     const errors: { [key: string]: string } = {};
 
-    if (!giftName.trim() && !isSurprise) {
-      errors.giftName = 'Gift item name is required.';
+    // 1. Gift Name
+    if (!isSurprise) {
+      const trimmed = giftName.trim();
+      if (!trimmed) {
+        errors.giftName = 'Please fill this up.';
+      } else if (trimmed.length < 3) {
+        errors.giftName = 'Enter at least 3 characters.';
+      }
     }
 
-    if (!unitPrice || isNaN(parsedPrice) || parsedPrice < 0) {
-      errors.unitPrice = 'Valid price is required per README fiscal rules. Cannot be empty or negative.';
+    // 2. Specifications (only when enabled / specific gift)
+    if (isSpecsEnabled) {
+      const trimmed = specifications.trim();
+      if (!trimmed) {
+        errors.specifications = 'Please fill this up.';
+      } else if (trimmed.length < 3 && !isNA(trimmed)) {
+        errors.specifications = 'Enter at least 3 characters.';
+      }
+    } else if (!isSurprise && !isGiftNameValid) {
+      errors.giftName = errors.giftName || 'Please fill this up.';
     }
 
-    if (quantity < 1) {
-      errors.quantity = 'Quantity must be at least 1.';
+    // 3. Procurement Source (only when enabled / specific gift)
+    if (isProcurementEnabled) {
+      const trimmed = procurementSource.trim();
+      if (!trimmed) {
+        errors.procurementSource = 'Please fill this up.';
+      } else if (trimmed.length < 3 && !isNA(trimmed)) {
+        errors.procurementSource = 'Enter at least 3 characters.';
+      }
     }
 
-    if (!specifications.trim()) {
-      errors.specifications =
-        'Technical specifications are required. Enter specific details or "N/A" if none.';
+    // 4. Unit Price (when enabled)
+    if (isNumericFieldsEnabled) {
+      const priceVal = validateUnitPrice(unitPrice);
+      if (!priceVal.isValid) {
+        errors.unitPrice = priceVal.error || 'Please fill this up.';
+      }
     }
 
-    if (!procurementSource.trim()) {
-      errors.procurementSource =
-        'Procurement source is required. Enter store name, online link, or "N/A" if none.';
+    // 5. Quantity (when enabled)
+    if (isNumericFieldsEnabled) {
+      const qtyVal = validateQuantity(quantity);
+      if (!qtyVal.isValid) {
+        errors.quantity = qtyVal.error || 'Quantity must be at least 1.';
+      }
     }
 
-    if (!notes.trim()) {
-      errors.notes =
-        'Additional notes for buyer are required. Enter special instructions or "N/A" if none.';
-    }
-
+    // 6. Agreement Checkbox
     if (!agreedToRules) {
       errors.agreement = 'Please read and agree to the family gift exchange rules before submitting.';
     }
 
     setValidationErrors(errors);
+
+    // Focus the first invalid field
+    if (errors.giftName) {
+      giftNameInputRef.current?.focus();
+    } else if (errors.specifications) {
+      specificationsInputRef.current?.focus();
+    } else if (errors.procurementSource) {
+      procurementSourceInputRef.current?.focus();
+    } else if (errors.unitPrice) {
+      unitPriceInputRef.current?.focus();
+    } else if (errors.quantity) {
+      quantityInputRef.current?.focus();
+    } else if (errors.agreement) {
+      rulesCheckboxRef.current?.focus();
+    }
+
     return Object.keys(errors).length === 0;
   };
 
@@ -170,7 +392,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     expectedWishlistId?: string
   ): SubmitWishlistInput => {
     const trimmedGiftName = giftName.trim();
-    const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
+    const effectiveGiftName = isSurprise ? 'Kahit ano' : trimmedGiftName;
     const isNewGeneral = isGeneralPreference(effectiveGiftName, isSurprise);
     const existingWasSpecific =
       existing && !isGeneralPreference(existing.giftName, existing.isSurprise);
@@ -187,8 +409,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       unitPrice: parsedPrice,
       quantity,
       isSurprise,
-      specifications: specifications.trim() || undefined,
-      procurementSource: procurementSource.trim() || undefined,
+      specifications: isSurprise ? undefined : specifications.trim() || undefined,
+      procurementSource: isSurprise ? undefined : procurementSource.trim() || undefined,
       imageUrl: finalImageUrl,
       notes: notes.trim() || undefined,
       agreedToRules,
@@ -430,251 +652,342 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </label>
         </div>
 
-        {/* Gift Name */}
+        {/* STEP 1: Gift Item Name */}
         <div className="space-y-1.5">
-          <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-            Gift Item Name <span className="text-rose-600">* Required</span>
-          </label>
+          <div className="flex items-center justify-between">
+            <label htmlFor="giftNameInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Step 1: Gift Item Name <span className="text-rose-600">* Required</span>
+            </label>
+            <span className="text-[10px] text-stone-400">Min. 3 characters</span>
+          </div>
           <input
+            id="giftNameInput"
+            ref={giftNameInputRef}
             type="text"
             required
+            disabled={isSurprise}
             value={giftName}
-            maxLength={150}
+            maxLength={FIELD_LIMITS.GIFT_NAME_MAX}
             onChange={(e) => handleGiftNameChange(e.target.value)}
+            onBlur={() => handleBlur('giftName')}
             placeholder={
               isSurprise
-                ? 'e.g. Surprise (Coffee items / Cute socks / Desk gadgets)'
+                ? 'Kahit ano'
                 : 'e.g. Uniqlo Crew Neck T-Shirt, Asahi Wall Clock, etc.'
             }
-            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
-              validationErrors.giftName
-                ? 'border-rose-400 bg-rose-50/30'
-                : 'border-stone-300 bg-white'
+            aria-invalid={!!validationErrors.giftName}
+            aria-describedby={validationErrors.giftName ? 'giftNameInput-error' : undefined}
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
+              isSurprise
+                ? 'bg-amber-50/70 border-amber-300 font-bold text-stone-800 cursor-not-allowed'
+                : validationErrors.giftName
+                ? 'border-rose-500 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
+                : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
             }`}
           />
           {validationErrors.giftName && (
-            <span className="text-xs text-rose-600 block">{validationErrors.giftName}</span>
+            <span id="giftNameInput-error" className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {validationErrors.giftName}
+            </span>
           )}
         </div>
 
-        {/* Price & Quantity Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Unit Price */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-                Unit Price (₱ PHP) <span className="text-rose-600">* Required</span>
-              </label>
-              <span className="text-[10px] text-stone-400">Current listed price</span>
-            </div>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-400">
-                ₱
-              </span>
-              <input
-                type="number"
-                min="0"
-                max="50000"
-                step="any"
-                value={unitPrice}
-                onChange={(e) => {
-                  setUnitPrice(e.target.value);
-                  if (validationErrors.unitPrice) {
-                    setValidationErrors((prev) => ({ ...prev, unitPrice: '' }));
-                  }
-                }}
-                placeholder="500"
-                className={`w-full pl-8 pr-4 py-2.5 rounded-xl border text-sm text-stone-900 font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
-                  validationErrors.unitPrice
-                    ? 'border-rose-400 bg-rose-50/30'
-                    : 'border-stone-300 bg-white'
-                }`}
-              />
-            </div>
-            {validationErrors.unitPrice && (
-              <span className="text-xs text-rose-600 block">{validationErrors.unitPrice}</span>
-            )}
-          </div>
-
-          {/* Quantity */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Quantity (Default: 1)
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
-              >
-                -
-              </button>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                value={quantity}
-                onChange={(e) => setQuantity(Math.max(1, Math.min(100, parseInt(e.target.value) || 1)))}
-                className="w-full text-center py-2 rounded-xl border border-stone-300 font-bold text-sm text-stone-900"
-              />
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.min(100, q + 1))}
-                className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
-              >
-                +
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Live Calculation Callout Box */}
-        <div className="bg-[#FAF7F2] rounded-2xl p-4 sm:p-5 border border-[#E7E0D5] space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-stone-600 uppercase tracking-wider">
-            <Calculator className="w-4 h-4 text-amber-600" />
-            <span>Automatic Cost & Overage Calculation</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 text-center py-2 bg-white rounded-xl border border-stone-200">
-            <div className="p-2 border-r border-stone-100">
-              <span className="text-[10px] uppercase font-bold text-stone-400 block">
-                Total Cost
-              </span>
-              <span className="text-base sm:text-lg font-black text-stone-900">
-                ₱{totalCost.toLocaleString()}
-              </span>
-            </div>
-            <div className="p-2 border-r border-stone-100">
-              <span className="text-[10px] uppercase font-bold text-stone-400 block">
-                Subsidized Budget
-              </span>
-              <span className="text-base sm:text-lg font-black text-emerald-700">
-                ₱500.00
-              </span>
-            </div>
-            <div className="p-2">
-              <span className="text-[10px] uppercase font-bold text-stone-400 block">
-                Excess to Shoulder
-              </span>
-              <span
-                className={`text-base sm:text-lg font-black ${
-                  excess > 0 ? 'text-amber-700' : 'text-stone-400'
-                }`}
-              >
-                ₱{excess.toLocaleString()}
-              </span>
-            </div>
-          </div>
-
-          {excess > 0 ? (
-            <p className="text-[11px] text-amber-800 leading-relaxed bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-              ⚠️ <strong>Overage Obligation:</strong> Your total requested cost exceeds ₱500. You agree to reimburse <strong>₱{excess.toLocaleString()}</strong> to your donor on Revelation Day upon presentation of receipt.
-            </p>
-          ) : (
-            <p className="text-[11px] text-emerald-800 leading-relaxed bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
-              ✓ This gift request fits completely within the ₱500.00 subsidized budget.
-            </p>
-          )}
-        </div>
-
-        {/* Specifications */}
+        {/* STEP 2: Technical Specifications */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Technical Specifications <span className="text-rose-600 font-bold">* Required</span>
+            <label htmlFor="specificationsInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Step 2: Technical Specifications <span className="text-rose-600 font-bold">* Required</span>
             </label>
             <span className="text-[10px] text-stone-400">Color, Size, Dimensions, Material</span>
           </div>
           <input
+            id="specificationsInput"
+            ref={specificationsInputRef}
             type="text"
-            required
+            required={isSpecsEnabled}
+            disabled={!isSpecsEnabled}
             value={specifications}
-            maxLength={500}
-            onChange={(e) => {
-              setSpecifications(e.target.value);
-              if (validationErrors.specifications) {
-                setValidationErrors((prev) => ({ ...prev, specifications: '' }));
-              }
-            }}
-            placeholder="e.g. Color: Navy Blue, Size: XL, 100% Cotton (or enter N/A)"
-            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
-              validationErrors.specifications
-                ? 'border-rose-400 bg-rose-50/30'
-                : 'border-stone-300 bg-white'
+            maxLength={FIELD_LIMITS.SPECIFICATIONS_MAX}
+            onChange={(e) => handleSpecificationsChange(e.target.value)}
+            onBlur={() => handleBlur('specifications')}
+            placeholder={
+              isSurprise
+                ? 'Not applicable for Kahit ano / Surprise requests'
+                : isSpecsEnabled
+                ? 'e.g. Color: Navy Blue, Size: XL, 100% Cotton (or enter N/A)'
+                : 'Complete Gift Item Name (min. 3 characters) above to unlock'
+            }
+            aria-invalid={!!validationErrors.specifications}
+            aria-describedby={validationErrors.specifications ? 'specificationsInput-error' : undefined}
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
+              !isSpecsEnabled
+                ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed placeholder-stone-400 opacity-75'
+                : validationErrors.specifications
+                ? 'border-rose-500 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
+                : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
             }`}
           />
-          {validationErrors.specifications && (
-            <span className="text-xs text-rose-600 block">{validationErrors.specifications}</span>
+          {validationErrors.specifications && isSpecsEnabled && (
+            <span id="specificationsInput-error" className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {validationErrors.specifications}
+            </span>
           )}
-          <span className="text-[11px] text-stone-500 block">
-            Required — Be precise if you have specific preferences. <strong>If you have no details to provide, enter N/A.</strong>
-          </span>
+          {!isSpecsEnabled && !isSurprise && (
+            <span className="text-[11px] text-stone-400 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+              Complete Gift Item Name above (at least 3 characters) to unlock this field.
+            </span>
+          )}
+          {isSurprise && (
+            <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
+              Not applicable for Kahit ano / Surprise requests
+            </span>
+          )}
         </div>
 
-        {/* Store / Link */}
+        {/* STEP 3: Procurement Source */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Procurement Source <span className="text-rose-600 font-bold">* Required</span>
+            <label htmlFor="procurementSourceInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Step 3: Procurement Source <span className="text-rose-600 font-bold">* Required</span>
             </label>
             <span className="text-[10px] text-stone-400">Online Link or Physical Store</span>
           </div>
           <input
+            id="procurementSourceInput"
+            ref={procurementSourceInputRef}
             type="text"
-            required
+            required={isProcurementEnabled}
+            disabled={!isProcurementEnabled}
             value={procurementSource}
-            maxLength={500}
-            onChange={(e) => {
-              setProcurementSource(e.target.value);
-              if (validationErrors.procurementSource) {
-                setValidationErrors((prev) => ({ ...prev, procurementSource: '' }));
-              }
-            }}
-            placeholder="e.g. Shopee, Lazada, TikTok Shop, SM Megamall (or enter N/A)"
-            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
-              validationErrors.procurementSource
-                ? 'border-rose-400 bg-rose-50/30'
-                : 'border-stone-300 bg-white'
+            maxLength={FIELD_LIMITS.PROCUREMENT_SOURCE_MAX}
+            onChange={(e) => handleProcurementChange(e.target.value)}
+            onBlur={() => handleBlur('procurementSource')}
+            placeholder={
+              isSurprise
+                ? 'Not applicable for Kahit ano / Surprise requests'
+                : isProcurementEnabled
+                ? 'e.g. Shopee, Lazada, TikTok Shop, SM Megamall (or enter N/A)'
+                : 'Complete Technical Specifications above to unlock'
+            }
+            aria-invalid={!!validationErrors.procurementSource}
+            aria-describedby={validationErrors.procurementSource ? 'procurementSourceInput-error' : undefined}
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
+              !isProcurementEnabled
+                ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed placeholder-stone-400 opacity-75'
+                : validationErrors.procurementSource
+                ? 'border-rose-500 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
+                : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
             }`}
           />
-          {validationErrors.procurementSource && (
-            <span className="text-xs text-rose-600 block">{validationErrors.procurementSource}</span>
+          {validationErrors.procurementSource && isProcurementEnabled && (
+            <span id="procurementSourceInput-error" className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {validationErrors.procurementSource}
+            </span>
           )}
-          <span className="text-[11px] text-stone-500 block">
-            Required — Where can your Secret Santa find this item? <strong>If you have no details to provide, enter N/A.</strong>
-          </span>
+          {!isProcurementEnabled && !isSurprise && (
+            <span className="text-[11px] text-stone-400 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+              Complete Technical Specifications above to unlock this field.
+            </span>
+          )}
+          {isSurprise && (
+            <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
+              Not applicable for Kahit ano / Surprise requests
+            </span>
+          )}
         </div>
 
-        {/* Notes */}
+        {/* STEP 4: Price & Quantity Grid */}
+        <div className="space-y-4 pt-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-stone-700 uppercase tracking-wider block">
+              Step 4: Unit Price & Quantity
+            </span>
+            {!isNumericFieldsEnabled && (
+              <span className="text-[11px] text-stone-400 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+                Locked until required details are complete
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Unit Price */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="unitPriceInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+                  Unit Price (₱ PHP) <span className="text-rose-600">* Required</span>
+                </label>
+                <span className="text-[10px] text-stone-400">₱1.00 – ₱9,999.99</span>
+              </div>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-stone-400">
+                  ₱
+                </span>
+                <input
+                  id="unitPriceInput"
+                  ref={unitPriceInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  disabled={!isNumericFieldsEnabled}
+                  value={unitPrice}
+                  onChange={(e) => handlePriceChange(e.target.value)}
+                  onBlur={() => handleBlur('unitPrice')}
+                  placeholder="500"
+                  aria-invalid={!!validationErrors.unitPrice}
+                  aria-describedby={validationErrors.unitPrice ? 'unitPriceInput-error' : undefined}
+                  className={`w-full pl-8 pr-4 py-2.5 rounded-xl border text-sm font-semibold transition ${
+                    !isNumericFieldsEnabled
+                      ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed opacity-75'
+                      : validationErrors.unitPrice
+                      ? 'border-rose-500 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
+                      : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
+                  }`}
+                />
+              </div>
+              {validationErrors.unitPrice && isNumericFieldsEnabled && (
+                <span id="unitPriceInput-error" className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {validationErrors.unitPrice}
+                </span>
+              )}
+            </div>
+
+            {/* Quantity */}
+            <div className="space-y-1.5">
+              <label htmlFor="quantityInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+                Quantity (1 – 10)
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!isNumericFieldsEnabled}
+                  onClick={() => handleQuantityChange(Math.max(1, quantity - 1))}
+                  className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  -
+                </button>
+                <input
+                  id="quantityInput"
+                  ref={quantityInputRef}
+                  type="number"
+                  min={FIELD_LIMITS.QUANTITY_MIN}
+                  max={FIELD_LIMITS.QUANTITY_MAX}
+                  disabled={!isNumericFieldsEnabled}
+                  value={quantity}
+                  onChange={(e) => handleQuantityChange(parseInt(e.target.value, 10) || 1)}
+                  onBlur={() => handleBlur('quantity')}
+                  aria-invalid={!!validationErrors.quantity}
+                  aria-describedby={validationErrors.quantity ? 'quantityInput-error' : undefined}
+                  className={`w-full text-center py-2 rounded-xl border font-bold text-sm transition ${
+                    !isNumericFieldsEnabled
+                      ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed opacity-75'
+                      : validationErrors.quantity
+                      ? 'border-rose-500 bg-rose-50/40 text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-rose-500'
+                      : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
+                  }`}
+                />
+                <button
+                  type="button"
+                  disabled={!isNumericFieldsEnabled}
+                  onClick={() => handleQuantityChange(Math.min(10, quantity + 1))}
+                  className="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:opacity-50 disabled:cursor-not-allowed text-stone-700 font-bold flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+              {validationErrors.quantity && isNumericFieldsEnabled && (
+                <span id="quantityInput-error" className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {validationErrors.quantity}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Live Calculation Callout Box */}
+          <div className="bg-[#FAF7F2] rounded-2xl p-4 sm:p-5 border border-[#E7E0D5] space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-stone-600 uppercase tracking-wider">
+              <Calculator className="w-4 h-4 text-amber-600" />
+              <span>Automatic Cost & Overage Calculation</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center py-2 bg-white rounded-xl border border-stone-200">
+              <div className="p-2 border-r border-stone-100">
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Total Cost
+                </span>
+                <span className="text-base sm:text-lg font-black text-stone-900">
+                  ₱{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="p-2 border-r border-stone-100">
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Subsidized Budget
+                </span>
+                <span className="text-base sm:text-lg font-black text-emerald-700">
+                  ₱500.00
+                </span>
+              </div>
+              <div className="p-2">
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Excess to Shoulder
+                </span>
+                <span
+                  className={`text-base sm:text-lg font-black ${
+                    excess > 0 ? 'text-amber-700' : 'text-stone-400'
+                  }`}
+                >
+                  ₱{excess.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            {excess > 0 ? (
+              <p className="text-[11px] text-amber-800 leading-relaxed bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                ⚠️ <strong>Overage Obligation:</strong> Your total requested cost exceeds ₱500. You agree to reimburse <strong>₱{excess.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> to your donor on Revelation Day upon presentation of receipt.
+              </p>
+            ) : (
+              <p className="text-[11px] text-emerald-800 leading-relaxed bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
+                ✓ This gift request fits completely within the ₱500.00 subsidized budget.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* STEP 5: Additional Notes */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
-              Additional Notes for Buyer <span className="text-rose-600 font-bold">* Required</span>
+            <label htmlFor="notesInput" className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Step 5: Additional Notes for Buyer <span className="text-stone-400 font-normal">(Optional)</span>
             </label>
+            <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
           </div>
           <textarea
+            id="notesInput"
+            ref={notesInputRef}
             rows={3}
-            required
+            disabled={!isNotesEnabled}
             value={notes}
-            maxLength={1000}
-            onChange={(e) => {
-              setNotes(e.target.value);
-              if (validationErrors.notes) {
-                setValidationErrors((prev) => ({ ...prev, notes: '' }));
-              }
-            }}
-            placeholder="e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (or enter N/A)"
-            className={`w-full px-4 py-2.5 rounded-xl border text-sm text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
-              validationErrors.notes
-                ? 'border-rose-400 bg-rose-50/30'
-                : 'border-stone-300 bg-white'
+            maxLength={FIELD_LIMITS.NOTES_MAX}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={
+              isNotesEnabled
+                ? "e.g. Any color except yellow is fine, please don't wrap in plastic, etc. (Optional)"
+                : 'Complete preceding steps to enter notes'
+            }
+            className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${
+              !isNotesEnabled
+                ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed placeholder-stone-400 opacity-75'
+                : 'border-stone-300 bg-white text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]'
             }`}
           />
-          {validationErrors.notes && (
-            <span className="text-xs text-rose-600 block">{validationErrors.notes}</span>
-          )}
           <span className="text-[11px] text-stone-500 block">
-            Required — Any special instructions, funny descriptions, or preferences. <strong>If you have no details to provide, enter N/A.</strong>
+            Optional instructions, funny descriptions, or preferences for your Secret Santa.
           </span>
         </div>
 
@@ -715,6 +1028,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               <input
                 type="checkbox"
                 id="rulesAgreementCheckbox"
+                ref={rulesCheckboxRef}
                 checked={agreedToRules}
                 onChange={(e) => {
                   setAgreedToRules(e.target.checked);
@@ -722,6 +1036,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                     setValidationErrors((prev) => ({ ...prev, agreement: '' }));
                   }
                 }}
+                aria-invalid={!!validationErrors.agreement}
+                aria-describedby={validationErrors.agreement ? 'rulesAgreement-error' : undefined}
                 className="mt-0.5 sm:mt-0 w-4 h-4 text-[#0f4c3a] border-stone-300 rounded focus:ring-[#0f4c3a] cursor-pointer"
               />
               <span className="text-xs font-bold text-stone-800">
@@ -729,7 +1045,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               </span>
             </label>
             {validationErrors.agreement && (
-              <span className="text-xs text-rose-600 block mt-1.5 font-medium">
+              <span id="rulesAgreement-error" className="text-xs text-rose-600 block mt-1.5 font-medium flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 {validationErrors.agreement}
               </span>
             )}
@@ -743,11 +1060,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </span>
           <button
             type="submit"
-            disabled={!agreedToRules || isSubmitting}
-            className={`w-full sm:w-auto px-6 py-3 font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${
-              agreedToRules && !isSubmitting
-                ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white cursor-pointer hover:shadow-lg'
-                : 'bg-stone-200 text-stone-400 cursor-not-allowed opacity-75'
+            disabled={isSubmitting}
+            className={`w-full sm:w-auto px-6 py-3 font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer ${
+              !isSubmitting
+                ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white hover:shadow-lg'
+                : 'bg-stone-300 text-stone-500 cursor-not-allowed opacity-75'
             }`}
           >
             {isSubmitting ? (
