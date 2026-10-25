@@ -9,6 +9,7 @@ import {
   getOrganizerAuthSession,
 } from '../../lib/auth/organizer';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
+import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
 
 // Official 29 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
@@ -37,6 +38,7 @@ export interface OrganizerAuditRecord {
     quantity: number;
     totalCost: number;
     excess: number;
+    imageUrl?: string;
     organizerNote?: string;
     status: string;
   };
@@ -198,10 +200,10 @@ export async function getOrganizerAuditDataAction(): Promise<
       return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load participants.' };
     }
 
-    // 2. Fetch all wishlists (including organizer_note)
+    // 2. Fetch all wishlists (including image_url & organizer_note)
     const { data: wishlistsData, error: wError } = await client
       .from('wishlists')
-      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, organizer_note, status');
+      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status');
 
     if (wError) {
       console.error('[Organizer Action Error] Failed to fetch wishlists:', wError.message);
@@ -243,6 +245,7 @@ export async function getOrganizerAuditDataAction(): Promise<
               quantity: Number(w.quantity),
               totalCost: Number(w.total_cost),
               excess: Number(w.excess),
+              imageUrl: w.image_url || undefined,
               organizerNote: w.organizer_note || undefined,
               status: w.status,
             }
@@ -511,7 +514,7 @@ export async function forceDeleteWishlistAction(
     }
 
     const { data: deletedRows, error: deleteError } = await deleteQuery
-      .select('id, participant_id, gift_name');
+      .select('id, participant_id, gift_name, image_url');
 
     if (deleteError) {
       console.error('[Organizer Action Error] Failed to delete wishlist:', deleteError.message);
@@ -530,7 +533,16 @@ export async function forceDeleteWishlistAction(
       };
     }
 
-    // 6. Revalidate cache on confirmed deletion
+    // 6. Clean up stored image if one was attached (after confirmed DB deletion)
+    if (deletedRows[0]?.image_url) {
+      try {
+        await deleteWishlistImageFromStorage(deletedRows[0].image_url, cleanParticipantId);
+      } catch (cleanErr) {
+        console.error('[Organizer Action Error] Failed to cleanup image from storage:', cleanErr);
+      }
+    }
+
+    // 7. Revalidate cache on confirmed deletion
     revalidatePath('/');
 
     return {

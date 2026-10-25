@@ -24,6 +24,7 @@ import {
   FileDown,
   FileText,
   FileSpreadsheet,
+  X,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -87,6 +88,13 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   const [downloadingFormat, setDownloadingFormat] = useState<'pdf' | 'excel' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  // Picture preview modal state
+  const [previewImageModal, setPreviewImageModal] = useState<{
+    imageUrl: string;
+    giftName: string;
+    participantName: string;
+  } | null>(null);
+
   // Controlled donor input and asynchronous save states (Fix 1)
   const [donorSaveStatus, setDonorSaveStatus] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({});
   const [donorSaveError, setDonorSaveError] = useState<Record<string, string>>({});
@@ -108,6 +116,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             quantity: p.activeWishlist.quantity,
             totalCost: p.activeWishlist.totalCost,
             excess: p.activeWishlist.excess,
+            imageUrl: p.activeWishlist.imageUrl,
             organizerNote: p.activeWishlist.rejectionReason,
             status: p.activeWishlist.status,
           }
@@ -1001,6 +1010,26 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                           )}
                         </div>
                       </div>
+
+                      {item?.imageUrl && (
+                        <div className="pt-1 border-t border-stone-200 flex items-center justify-between">
+                          <span className="text-[10px] text-stone-400">Attached Photo:</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewImageModal({
+                                imageUrl: item.imageUrl!,
+                                giftName: item.giftName,
+                                participantName: p.name,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-300 transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3 text-amber-700" />
+                            <span>View Photo</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Organizer Note & Force Delete Actions */}
@@ -1064,6 +1093,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Family Group</th>
                   <th className="py-3 px-4">Desired Gift Item</th>
+                  <th className="py-3 px-4">Picture</th>
                   <th className="py-3 px-4">Cost</th>
                   <th className="py-3 px-4">Excess</th>
                   <th className="py-3 px-4">Catalog Status</th>
@@ -1092,6 +1122,27 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                             </span>
                           ) : (
                             <span className="text-stone-400 italic">No entry yet</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {item?.imageUrl ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImageModal({
+                                  imageUrl: item.imageUrl!,
+                                  giftName: item.giftName,
+                                  participantName: p.name,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer transition shadow-2xs"
+                              title={`View photo for ${p.name}`}
+                            >
+                              <Eye className="w-3.5 h-3.5 text-amber-700" />
+                              <span>View</span>
+                            </button>
+                          ) : (
+                            <span className="text-stone-300 text-xs">—</span>
                           )}
                         </td>
                         <td className="py-3 px-4 font-semibold text-stone-900">
@@ -1565,6 +1616,51 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                     <span>Permanently Delete Wishlist</span>
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Organizer Image Preview Modal */}
+      {previewImageModal && (
+        <div
+          className="fixed inset-0 z-60 bg-stone-950/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setPreviewImageModal(null)}
+        >
+          <div
+            className="relative max-w-2xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-4 bg-gradient-to-r from-[#0f4c3a] to-[#164e3f] text-white">
+              <div>
+                <h3 className="font-bold text-sm truncate">
+                  {previewImageModal.participantName}&apos;s Gift Photo
+                </h3>
+                <p className="text-xs text-emerald-200 truncate">{previewImageModal.giftName}</p>
+              </div>
+              <button
+                onClick={() => setPreviewImageModal(null)}
+                className="p-1 rounded-full text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition cursor-pointer"
+                aria-label="Close photo preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-stone-900 flex items-center justify-center max-h-[70vh] overflow-auto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewImageModal.imageUrl}
+                alt={previewImageModal.giftName}
+                className="max-h-[65vh] max-w-full object-contain rounded-lg"
+              />
+            </div>
+            <div className="p-3 bg-stone-50 border-t border-stone-200 flex justify-end">
+              <button
+                onClick={() => setPreviewImageModal(null)}
+                className="px-4 py-2 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-bold cursor-pointer transition"
+              >
+                Close Preview
               </button>
             </div>
           </div>

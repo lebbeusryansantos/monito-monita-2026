@@ -1,4 +1,5 @@
 import 'server-only';
+import sharp from 'sharp';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase/server';
 import { INITIAL_PARTICIPANTS, FAMILY_GROUPS } from '../../data/mockData';
 import { FamilyGroupId } from '../../types';
@@ -21,6 +22,9 @@ export interface ExportParticipantRow {
   isSurprise: boolean;
   specifications: string;
   procurementSource: string;
+  imageUrl: string | null;
+  imageBuffer?: Buffer | null;
+  imageFormat?: 'jpeg' | 'png' | null;
   notes: string;
   organizerNote: string;
   fulfillmentStatus: 'Granted' | 'Not Granted' | 'Pending Verification' | 'Not Submitted';
@@ -137,16 +141,16 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       return buildMockExportData(iso, formatted, dateStamp);
     }
 
-    // 3. Fetch all wishlists
+    // 3. Fetch all wishlists (including image_url)
     const { data: wishlistsData, error: wError } = await client
       .from('wishlists')
       .select(
-        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, notes, organizer_note, status, submitted_at'
+        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, notes, organizer_note, image_url, status, submitted_at'
       );
 
     if (wError) {
       console.warn('[Export Data] Failed to load wishlists from database:', wError.message);
-      return buildMockExportData(iso, formatted, dateStamp);
+      return await buildMockExportData(iso, formatted, dateStamp);
     }
 
     // 4. Fetch all fulfillments (confidential)
@@ -156,7 +160,7 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
 
     if (fError) {
       console.warn('[Export Data] Failed to load fulfillments from database:', fError.message);
-      return buildMockExportData(iso, formatted, dateStamp);
+      return await buildMockExportData(iso, formatted, dateStamp);
     }
 
     const groupMap = new Map<string, { code: string; name: string; location: string }>();
@@ -221,6 +225,7 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         isSurprise: Boolean(w?.is_surprise),
         specifications: w?.specifications || '—',
         procurementSource: w?.procurement_source || '—',
+        imageUrl: hasWishlist ? (w.image_url || null) : null,
         notes: w?.notes || '—',
         organizerNote: w?.organizer_note || '',
         fulfillmentStatus,
@@ -275,6 +280,9 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       totalUnfulfilled: totalUnfulfilledAll,
     };
 
+    // Attach processed image buffers for PDF & Excel embedding (resilient to network/decode failures)
+    await attachExportImageBuffers(participantRows);
+
     return {
       generatedAtIso: iso,
       generatedAtFormatted: formatted,
@@ -286,18 +294,47 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
     };
   } catch (err: unknown) {
     console.error('[Export Data] Unexpected query error:', err);
-    return buildMockExportData(iso, formatted, dateStamp);
+    return await buildMockExportData(iso, formatted, dateStamp);
   }
+}
+
+/**
+ * Safely fetches and resizes images to compact thumbnails for PDF and Excel exports.
+ * Guarantees resilience: missing, unreadable, or slow images will never fail the entire export.
+ */
+async function attachExportImageBuffers(participantRows: ExportParticipantRow[]): Promise<void> {
+  const imageFetchPromises = participantRows.map(async (p) => {
+    if (!p.imageUrl) return;
+    try {
+      const res = await fetch(p.imageUrl, { signal: AbortSignal.timeout(6000) });
+      if (res.ok) {
+        const arrayBuffer = await res.arrayBuffer();
+        const rawBuffer = Buffer.from(arrayBuffer);
+        const meta = await sharp(rawBuffer).metadata();
+        const format: 'jpeg' | 'png' = meta.format === 'png' ? 'png' : 'jpeg';
+        const thumbBuffer = await sharp(rawBuffer)
+          .resize(160, 160, { fit: 'inside' })
+          [format === 'png' ? 'png' : 'jpeg']()
+          .toBuffer();
+        p.imageBuffer = thumbBuffer;
+        p.imageFormat = format;
+      }
+    } catch (err) {
+      console.warn(`[Export Data] Could not fetch or process image thumbnail for ${p.participantId}:`, err);
+    }
+  });
+
+  await Promise.all(imageFetchPromises);
 }
 
 /**
  * Fallback builder using INITIAL_PARTICIPANTS and FAMILY_GROUPS.
  */
-function buildMockExportData(
+async function buildMockExportData(
   iso: string,
   formatted: string,
   dateStamp: string
-): ExportReportData {
+): Promise<ExportReportData> {
   const groupMap = new Map<string, { code: string; name: string; location: string }>();
   FAMILY_GROUPS.forEach((g) => {
     groupMap.set(g.id, {
@@ -350,6 +387,7 @@ function buildMockExportData(
       isSurprise: Boolean(w?.isSurprise),
       specifications: w?.specifications || '—',
       procurementSource: w?.procurementSource || '—',
+      imageUrl: hasWishlist ? (w.imageUrl || null) : null,
       notes: w?.notes || '—',
       organizerNote: '',
       fulfillmentStatus,
@@ -389,6 +427,9 @@ function buildMockExportData(
   const totalUnfulfilledAll = participantRows.filter(
     (p) => p.fulfillmentStatus === 'Pending Verification' || p.fulfillmentStatus === 'Not Granted'
   ).length;
+
+  // Attach processed image buffers in mock mode if applicable
+  await attachExportImageBuffers(participantRows);
 
   return {
     generatedAtIso: iso,

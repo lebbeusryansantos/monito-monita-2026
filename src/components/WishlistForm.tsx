@@ -16,10 +16,15 @@ import {
   Info,
   X,
   Lock,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 import {
   submitWishlistAction,
+  uploadWishlistImageAction,
   ExistingWishlistSummary,
   SubmitWishlistInput,
 } from '../app/actions/wishlist';
@@ -63,6 +68,20 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     isInitialSurprise ? '' : (existing?.procurementSource ?? '')
   );
   const [notes, setNotes] = useState<string>(existing?.notes ?? '');
+
+  // Image attachment state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(
+    isInitialSurprise ? null : (existing?.imageUrl ?? null)
+  );
+  const [isExistingImage, setIsExistingImage] = useState<boolean>(
+    !isInitialSurprise && Boolean(existing?.imageUrl)
+  );
+  const [isImageRemoved, setIsImageRemoved] = useState<boolean>(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const stagedImageUrlRef = useRef<string | undefined>(existing?.imageUrl ?? undefined);
 
   // UI & Validation state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -156,6 +175,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     const baseProc = existing?.procurementSource ?? '';
     const baseNotes = existing?.notes ?? '';
 
+    const hasImageChanged =
+      selectedFile !== null ||
+      (isImageRemoved && Boolean(existing?.imageUrl));
+
     return (
       giftName !== baseGiftName ||
       unitPrice !== basePrice ||
@@ -164,9 +187,82 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       specifications !== baseSpecs ||
       procurementSource !== baseProc ||
       notes !== baseNotes ||
+      hasImageChanged ||
       agreedToRules !== false
     );
-  }, [existing, giftName, unitPrice, quantity, isSurprise, specifications, procurementSource, notes, agreedToRules]);
+  }, [existing, giftName, unitPrice, quantity, isSurprise, specifications, procurementSource, notes, selectedFile, isImageRemoved, agreedToRules]);
+
+  // Clean up object URL when component unmounts or previewUrl changes
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  // Image handling helpers
+  const handleFileSelected = (file: File) => {
+    setImageError(null);
+
+    // Pre-validate file size (5MB limit)
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError('Image file size exceeds the 5 MB limit. Please choose a smaller photo.');
+      return;
+    }
+
+    // Pre-validate extension & MIME type (server also checks magic bytes)
+    const isValidType =
+      file.type === 'image/jpeg' ||
+      file.type === 'image/png' ||
+      /\.(jpe?g|png)$/i.test(file.name);
+
+    if (!isValidType) {
+      setImageError('Only JPG, JPEG, and PNG images are supported. PDF, SVG, and other file types are rejected.');
+      return;
+    }
+
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    setSelectedFile(file);
+    setPreviewUrl(objectUrl);
+    setIsExistingImage(false);
+    setIsImageRemoved(false);
+    stagedImageUrlRef.current = undefined;
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleFileSelected(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (isSurprise) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleFileSelected(file);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setIsExistingImage(false);
+    setIsImageRemoved(true);
+    setImageError(null);
+    stagedImageUrlRef.current = undefined;
+  };
 
   // Warn before leaving the page if unsaved changes exist
   useEffect(() => {
@@ -208,6 +304,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     setProcurementSource(baseProc);
     setNotes(baseNotes);
 
+    // Reset image attachments to baseline
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setSelectedFile(null);
+    setPreviewUrl(existing?.imageUrl ?? null);
+    setIsExistingImage(Boolean(existing?.imageUrl));
+    setIsImageRemoved(false);
+    setImageError(null);
+    stagedImageUrlRef.current = existing?.imageUrl ?? undefined;
+
     setAgreedToRules(false);
     setValidationErrors({});
     setTouched({});
@@ -231,6 +338,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     setIsSurprise(checked);
     if (checked) {
       // 1. Enabling Kahit Ano:
+      // Clear image attachments and disable image upload
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setIsExistingImage(false);
+      setIsImageRemoved(true);
+      setImageError(null);
+      stagedImageUrlRef.current = undefined;
+
       // Set Gift Item Name to the exact visible value "Kahit ano"
       setGiftName('Kahit ano');
       // Set Unit Price to ₱500 default (user can still edit)
@@ -250,6 +368,17 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       // Keep Technical Specifications and Procurement Source blank
       setSpecifications('');
       setProcurementSource('');
+      // Do NOT restore a previous image automatically when Kahit ano is switched off
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setIsExistingImage(false);
+      setIsImageRemoved(true);
+      setImageError(null);
+      stagedImageUrlRef.current = undefined;
+
       // Preserve Additional Notes for Buyer (do not touch notes)
       // Keep price and quantity consistent
       setValidationErrors({});
@@ -516,19 +645,23 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
   const buildPayload = (
     confirmOverwrite = false,
-    expectedWishlistId?: string
+    expectedWishlistId?: string,
+    overrideImageUrl?: string
   ): SubmitWishlistInput => {
     const trimmedGiftName = giftName.trim();
     const effectiveGiftName = isSurprise ? 'Kahit ano' : trimmedGiftName;
     const isNewGeneral = isGeneralPreference(effectiveGiftName, isSurprise);
-    const existingWasSpecific =
-      existing && !isGeneralPreference(existing.giftName, existing.isSurprise);
 
-    // Stale image clearing: Do not leak previous specific item image if switched to general preference
-    // or if a new specific item name was entered
-    const isSameSpecificItem =
-      !isNewGeneral && existingWasSpecific && trimmedGiftName === existing?.giftName;
-    const finalImageUrl = isSameSpecificItem ? existing?.imageUrl : undefined;
+    let finalImageUrl: string | undefined = undefined;
+    if (isNewGeneral || isSurprise) {
+      finalImageUrl = undefined;
+    } else if (overrideImageUrl !== undefined) {
+      finalImageUrl = overrideImageUrl || undefined;
+    } else if (stagedImageUrlRef.current !== undefined) {
+      finalImageUrl = stagedImageUrlRef.current;
+    } else if (!isImageRemoved && isExistingImage && existing?.imageUrl) {
+      finalImageUrl = existing.imageUrl;
+    }
 
     return {
       participantId: participant.id,
@@ -556,7 +689,37 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     setIsSubmitting(true);
 
     try {
-      const payload = buildPayload(false);
+      let resolvedImageUrl: string | undefined = undefined;
+
+      if (isSurprise) {
+        resolvedImageUrl = undefined;
+        stagedImageUrlRef.current = undefined;
+      } else if (selectedFile) {
+        // Upload image to Supabase Storage first
+        const formData = new FormData();
+        formData.append('participantId', participant.id);
+        formData.append('file', selectedFile);
+
+        const uploadResult = await uploadWishlistImageAction(formData);
+        if (!uploadResult.success) {
+          setImageError(uploadResult.error);
+          setIsSubmitting(false);
+          return;
+        }
+
+        resolvedImageUrl = uploadResult.imageUrl;
+        stagedImageUrlRef.current = uploadResult.imageUrl;
+      } else if (isImageRemoved) {
+        resolvedImageUrl = undefined;
+        stagedImageUrlRef.current = undefined;
+      } else if (stagedImageUrlRef.current) {
+        resolvedImageUrl = stagedImageUrlRef.current;
+      } else if (isExistingImage && existing?.imageUrl) {
+        resolvedImageUrl = existing.imageUrl;
+        stagedImageUrlRef.current = existing.imageUrl;
+      }
+
+      const payload = buildPayload(false, undefined, resolvedImageUrl);
       const result = await submitWishlistAction(payload);
 
       if (!result.success) {
@@ -570,12 +733,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         if (result.code === 'UNCONFIGURED' && result.isMockFallback) {
           const trimmedGiftName = giftName.trim();
           const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
-          const isNewGeneral = isGeneralPreference(effectiveGiftName, isSurprise);
-          const existingWasSpecific =
-            existing && !isGeneralPreference(existing.giftName, existing.isSurprise);
-          const isSameSpecificItem =
-            !isNewGeneral && existingWasSpecific && trimmedGiftName === existing?.giftName;
-          const fallbackImageUrl = isSameSpecificItem ? existing?.imageUrl : undefined;
+          const fallbackImageUrl = isSurprise ? undefined : resolvedImageUrl || previewUrl || undefined;
 
           // Fallback to local in-memory component state update
           const fallbackItem: WishlistItem = {
@@ -628,6 +786,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setSpecifications(result.item.specifications ?? '');
       setProcurementSource(result.item.procurementSource ?? '');
       setNotes(result.item.notes ?? '');
+      setSelectedFile(null);
+      setPreviewUrl(result.item.imageUrl ?? null);
+      setIsExistingImage(Boolean(result.item.imageUrl));
+      setIsImageRemoved(false);
+      stagedImageUrlRef.current = result.item.imageUrl;
+      setImageError(null);
       setAgreedToRules(false);
       setValidationErrors({});
     } catch (err: unknown) {
@@ -646,7 +810,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
     try {
       // Optimistic Concurrency Control: pass the exact expectedWishlistId that was confirmed
-      const payload = buildPayload(true, pendingOverwrite.id);
+      const payload = buildPayload(true, pendingOverwrite.id, stagedImageUrlRef.current);
       const result = await submitWishlistAction(payload);
 
       if (!result.success) {
@@ -680,6 +844,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setSpecifications(result.item.specifications ?? '');
       setProcurementSource(result.item.procurementSource ?? '');
       setNotes(result.item.notes ?? '');
+      setSelectedFile(null);
+      setPreviewUrl(result.item.imageUrl ?? null);
+      setIsExistingImage(Boolean(result.item.imageUrl));
+      setIsImageRemoved(false);
+      stagedImageUrlRef.current = result.item.imageUrl;
+      setImageError(null);
       setAgreedToRules(false);
       setValidationErrors({});
     } catch (err: unknown) {
@@ -1096,6 +1266,130 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               </p>
             )}
           </div>
+        </div>
+
+        {/* OPTIONAL SECTION: Picture of the gift */}
+        <div className="space-y-2 pt-2 border-t border-stone-200">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+              Picture of the gift (Optional)
+            </label>
+            <span className="text-[10px] text-stone-400">JPG, JPEG, or PNG · Max 5 MB</span>
+          </div>
+          <p className="text-xs text-stone-500">
+            Attach a JPG or PNG photo or screenshot of the gift you want. Maximum file size: 5 MB.
+          </p>
+
+          {isSurprise ? (
+            <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+              <Info className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Image upload is disabled for Kahit ano / Surprise requests. Your Secret Santa will pick something special for you!
+              </span>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {previewUrl ? (
+                <div className="relative rounded-2xl border border-stone-200 bg-stone-50 p-3 sm:p-4 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden bg-white border border-stone-200 shrink-0 shadow-xs flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={previewUrl}
+                      alt="Gift preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1 text-center sm:text-left min-w-0">
+                    <p className="text-sm font-semibold text-stone-800 truncate">
+                      {selectedFile ? selectedFile.name : 'Saved gift image'}
+                    </p>
+                    <p className="text-xs text-stone-500">
+                      {selectedFile
+                        ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB · Ready to upload`
+                        : 'Current image on file'}
+                    </p>
+                    <p className="text-[11px] text-stone-400">
+                      Public image — anyone viewing the wishlist can see this photo.
+                    </p>
+                    <div className="flex items-center justify-center sm:justify-start gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition shadow-2xs"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Replace photo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition shadow-2xs"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Upload photo of gift"
+                  className={`rounded-2xl border-2 border-dashed p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${
+                    isDragging
+                      ? 'border-[#0f4c3a] bg-emerald-50/50'
+                      : 'border-stone-300 hover:border-stone-400 bg-stone-50/50 hover:bg-stone-50'
+                  }`}
+                >
+                  <div className="w-12 h-12 rounded-full bg-emerald-100/60 text-[#0f4c3a] flex items-center justify-center">
+                    <Upload className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-semibold text-stone-800">
+                      Click to select or drag and drop
+                    </span>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      JPG, JPEG, or PNG up to 5 MB
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-stone-400">
+                    Screenshots or product photos from Shopee, Lazada, etc.
+                  </span>
+                </div>
+              )}
+
+              {/* Hidden file input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={handleFileChange}
+                className="hidden"
+                aria-label="Upload photo of gift"
+              />
+
+              {imageError && (
+                <span className="text-xs font-semibold text-rose-600 flex items-center gap-1 mt-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {imageError}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* STEP 6: Any other requests? */}

@@ -23,57 +23,68 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
 
   const hasExcess = item.excess > 0;
 
+  const [imageFailed, setImageFailed] = React.useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = React.useState(false);
+
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
-      <div className="relative bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] flex flex-col my-auto">
-        {/* Festive Header Strip */}
-        <div className="bg-gradient-to-r from-[#0f4c3a] via-[#164e3f] to-[#0f4c3a] p-3.5 sm:p-4 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2 truncate pr-2">
-            <span className="bg-amber-400/20 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/30 font-semibold truncate shrink-0">
-              {participant.groupName}
-            </span>
-            <span className="text-emerald-100 text-xs truncate">Official 2026 Wishlist</span>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="p-1.5 rounded-full text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition-colors shrink-0 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
-          {/* Participant Info */}
-          <div>
-            <div className="text-[11px] uppercase tracking-wider text-stone-500 font-bold">
-              Requested by
+    <>
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+        <div className="relative bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] flex flex-col my-auto">
+          {/* Festive Header Strip */}
+          <div className="bg-gradient-to-r from-[#0f4c3a] via-[#164e3f] to-[#0f4c3a] p-3.5 sm:p-4 text-white flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 truncate pr-2">
+              <span className="bg-amber-400/20 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/30 font-semibold truncate shrink-0">
+                {participant.groupName}
+              </span>
+              <span className="text-emerald-100 text-xs truncate">Official 2026 Wishlist</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-stone-900 mt-0.5">
-              {participant.name}
-            </h2>
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="p-1.5 rounded-full text-emerald-200 hover:text-white hover:bg-emerald-800/50 transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          {/* Photo */}
-          {item.imageUrl ? (
-            <div className="w-full h-44 sm:h-56 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 relative">
-              <img
-                src={item.imageUrl}
-                alt={item.giftName}
-                className="w-full h-full object-cover"
-              />
-              {item.isSurprise && (
-                <div className="absolute top-3 right-3 bg-amber-500 text-stone-950 font-bold text-xs px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> Surprise Request
+          <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
+            {/* Participant Info */}
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-stone-500 font-bold">
+                Requested by
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-stone-900 mt-0.5">
+                {participant.name}
+              </h2>
+            </div>
+
+            {/* Photo */}
+            {item.imageUrl && !imageFailed ? (
+              <div className="w-full h-48 sm:h-64 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 relative group cursor-pointer" onClick={() => setIsLightboxOpen(true)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.imageUrl}
+                  alt={item.giftName}
+                  onError={() => setImageFailed(true)}
+                  className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-200"
+                />
+                <div className="absolute inset-0 bg-stone-900/0 group-hover:bg-stone-900/20 transition-colors flex items-center justify-center">
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-stone-900/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg backdrop-blur-xs shadow-md">
+                    Click to view full photo
+                  </span>
                 </div>
-              )}
-            </div>
-          ) : (
-            <div className="w-full h-28 sm:h-32 rounded-xl bg-stone-100 border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 gap-1.5">
-              <Tag className="w-7 h-7 text-stone-300" />
-              <span className="text-xs">No image provided for this item</span>
-            </div>
-          )}
+                {item.isSurprise && (
+                  <div className="absolute top-3 right-3 bg-amber-500 text-stone-950 font-bold text-xs px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" /> Surprise Request
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="w-full h-28 sm:h-32 rounded-xl bg-stone-100 border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 gap-1.5">
+                <Tag className="w-7 h-7 text-stone-300" />
+                <span className="text-xs">No image provided for this item</span>
+              </div>
+            )}
 
           {/* Gift Title */}
           <div>
@@ -195,5 +206,40 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
         </div>
       </div>
     </div>
+
+    {/* Full-size Image Lightbox Modal */}
+    {isLightboxOpen && item.imageUrl && (
+      <div
+        className="fixed inset-0 z-60 bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={() => setIsLightboxOpen(false)}
+      >
+        <div
+          className="relative max-w-3xl max-h-[90vh] bg-stone-900 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between p-3 bg-stone-900 text-white border-b border-stone-800">
+            <span className="text-xs font-semibold truncate pr-4 text-stone-300">
+              {item.giftName} — {participant.name}
+            </span>
+            <button
+              onClick={() => setIsLightboxOpen(false)}
+              className="p-1 rounded-full text-stone-400 hover:text-white hover:bg-stone-800 transition cursor-pointer"
+              aria-label="Close photo preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto flex items-center justify-center p-2 bg-stone-950">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={item.imageUrl}
+              alt={item.giftName}
+              className="max-h-[80vh] max-w-full object-contain rounded-lg"
+            />
+          </div>
+        </div>
+      </div>
+    )}
+  </>
   );
 };

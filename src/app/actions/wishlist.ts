@@ -4,6 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { WishlistItem } from '../../types';
 import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
+import {
+  validateAndProcessImage,
+  uploadWishlistImageToStorage,
+  deleteWishlistImageFromStorage,
+} from '../../lib/storage/imageService';
 
 /**
  * The 29 official participants registered across the 11 family groups.
@@ -256,7 +261,7 @@ function validateAndSanitize(
   }
   const finalQuantity = qtyValidation.parsedNumber;
 
-  // 6. Image URL Validation (Legacy field, optional for specific items, cleared for Kahit Ano)
+  // 6. Image URL Validation (Optional for specific items, cleared for Kahit Ano)
   let validatedImageUrl: string | undefined = undefined;
   if (!isGenuineKahitAno && input.imageUrl && typeof input.imageUrl === 'string') {
     const rawImageUrl = input.imageUrl.trim();
@@ -267,6 +272,16 @@ function validateAndSanitize(
       const parsed = new URL(rawImageUrl);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         return { isValid: false, error: 'Image URL must use http or https protocol.' };
+      }
+      // If it is stored in our Supabase bucket, ensure it belongs to the active participant
+      if (parsed.hostname.includes('supabase.co') && parsed.pathname.includes('/storage/v1/object/public/wishlist-images/')) {
+        const expectedPrefix = `/storage/v1/object/public/wishlist-images/${cleanId}/`;
+        if (!parsed.pathname.startsWith(expectedPrefix)) {
+          return {
+            isValid: false,
+            error: 'Image attachment path does not match the active participant.',
+          };
+        }
       }
       validatedImageUrl = rawImageUrl;
     } catch {
@@ -594,6 +609,15 @@ export async function submitWishlistAction(
       };
     }
 
+    // Clean up previous image from storage if it was replaced, removed, or cleared due to Kahit Ano
+    if (existingWishlist && existingWishlist.image_url && existingWishlist.image_url !== finalImageUrl) {
+      try {
+        await deleteWishlistImageFromStorage(existingWishlist.image_url, sanitized.participantId);
+      } catch (cleanErr) {
+        console.error('[Wishlist Action Error] Failed to delete previous image from storage:', cleanErr);
+      }
+    }
+
     revalidatePath('/');
 
     return {
@@ -625,5 +649,68 @@ export async function submitWishlistAction(
       code: 'DATABASE_ERROR',
       message: 'An unexpected server error occurred while processing your wishlist.',
     };
+  }
+}
+
+export type UploadWishlistImageResult =
+  | { success: true; imageUrl: string; storagePath: string }
+  | { success: false; error: string };
+
+/**
+ * Server Action: Validates and uploads a single image for a participant's wishlist.
+ *
+ * Security & Integrity:
+ * - Validates participantId against official 29-member roster.
+ * - Rejects files exceeding 5 MB limit.
+ * - Inspects actual magic bytes (rejects PDFs, SVGs, WebP, GIFs, etc. with descriptive messages).
+ * - Decodes and re-encodes image using Sharp to strip malicious EXIF metadata (GPS, device info).
+ * - Constrains dimensions to maximum 1600x1600.
+ * - Stores with unpredictable UUID filename inside scoped participant folder.
+ */
+export async function uploadWishlistImageAction(
+  formData: FormData
+): Promise<UploadWishlistImageResult> {
+  const participantId = formData.get('participantId');
+  if (!participantId || typeof participantId !== 'string') {
+    return { success: false, error: 'Participant identifier is required.' };
+  }
+  const cleanParticipantId = participantId.trim();
+  if (!VALID_PARTICIPANT_IDS.has(cleanParticipantId)) {
+    return { success: false, error: 'Invalid participant identifier.' };
+  }
+
+  const file = formData.get('file');
+  if (!file || !(file instanceof File)) {
+    return { success: false, error: 'Please select an image file to upload.' };
+  }
+
+  // Pre-check file size (5MB = 5 * 1024 * 1024 bytes)
+  if (file.size > 5 * 1024 * 1024) {
+    return { success: false, error: 'Image file size exceeds the 5 MB limit.' };
+  }
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    const validation = await validateAndProcessImage(buffer);
+    if (!validation.success) {
+      return { success: false, error: validation.error || 'Invalid image file.' };
+    }
+
+    const upload = await uploadWishlistImageToStorage(cleanParticipantId, validation.processed);
+    if (!upload.success) {
+      return { success: false, error: upload.error || 'Failed to upload image to storage.' };
+    }
+
+    return {
+      success: true,
+      imageUrl: upload.imageUrl,
+      storagePath: upload.storagePath,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Wishlist Action Error] Image upload failed:', msg);
+    return { success: false, error: 'Failed to process and upload image.' };
   }
 }
