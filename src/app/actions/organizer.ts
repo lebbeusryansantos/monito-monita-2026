@@ -10,6 +10,8 @@ import {
 } from '../../lib/auth/organizer';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
+import { isSubmissionLate } from '../../lib/constants/deadline';
+import { getEditorAcknowledgment } from '../../lib/data/acknowledgment';
 
 // Official 29 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
@@ -41,6 +43,11 @@ export interface OrganizerAuditRecord {
     imageUrl?: string;
     organizerNote?: string;
     status: string;
+    submittedAt?: string;
+    updatedAt?: string;
+    isLate?: boolean;
+    editorAcknowledgment?: 'self' | 'behalf';
+    editorAcknowledgedAt?: string;
   };
   fulfillment?: {
     grantedOnTheDay: boolean | null;
@@ -203,7 +210,7 @@ export async function getOrganizerAuditDataAction(): Promise<
     // 2. Fetch all wishlists (including image_url & organizer_note)
     const { data: wishlistsData, error: wError } = await client
       .from('wishlists')
-      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status');
+      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status, submitted_at, updated_at');
 
     if (wError) {
       console.error('[Organizer Action Error] Failed to fetch wishlists:', wError.message);
@@ -231,6 +238,7 @@ export async function getOrganizerAuditDataAction(): Promise<
       const f = fulfillmentMap.get(p.id);
       const groupObj = Array.isArray(p.family_groups) ? p.family_groups[0] : p.family_groups;
       const groupName = groupObj?.name || p.family_group_id;
+      const ack = getEditorAcknowledgment(p.id);
 
       return {
         participantId: p.id,
@@ -248,6 +256,11 @@ export async function getOrganizerAuditDataAction(): Promise<
               imageUrl: w.image_url || undefined,
               organizerNote: w.organizer_note || undefined,
               status: w.status,
+              submittedAt: w.submitted_at || undefined,
+              updatedAt: w.updated_at || undefined,
+              isLate: isSubmissionLate(w.submitted_at),
+              editorAcknowledgment: ack?.type,
+              editorAcknowledgedAt: ack?.acknowledgedAt,
             }
           : undefined,
         fulfillment: {

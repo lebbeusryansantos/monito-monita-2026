@@ -36,6 +36,9 @@ export interface WishlistItem {
   status: WishlistStatus;
   submittedAt: string;
   rejectionReason?: string;
+  isLate?: boolean;
+  editorAcknowledgment?: 'self' | 'behalf';
+  editorAcknowledgedAt?: string;
   // Version continuity: previously approved snapshot while an edit is pending
   previousApprovedVersion?: Omit<WishlistItem, 'previousApprovedVersion'>;
 }

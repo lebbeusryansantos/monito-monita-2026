@@ -36,12 +36,15 @@ import {
   validateQuantity,
 } from '../lib/utils/validation';
 import { BackToTopButton } from './BackToTopButton';
+import { DeadlineCountdown } from './DeadlineCountdown';
 
 interface WishlistFormProps {
   participant: Participant;
   onSaveWishlist: (updatedItem: WishlistItem) => void;
   onBackToCatalog: () => void;
   onLogout: () => void;
+  onSubmissionSuccess?: (item: WishlistItem, isOverwrite: boolean) => void;
+  initialEditorAcknowledgment?: 'self' | 'behalf';
 }
 
 export const WishlistForm: React.FC<WishlistFormProps> = ({
@@ -49,6 +52,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   onSaveWishlist,
   onBackToCatalog,
   onLogout,
+  onSubmissionSuccess,
+  initialEditorAcknowledgment,
 }) => {
   const existing = participant.activeWishlist;
 
@@ -676,6 +681,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       agreedToRules,
       confirmOverwrite,
       expectedWishlistId,
+      editorAcknowledgment: initialEditorAcknowledgment,
     };
   };
 
@@ -753,6 +759,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             submittedAt: new Date().toISOString(),
           };
           onSaveWishlist(fallbackItem);
+          if (onSubmissionSuccess) {
+            setIsSubmitting(false);
+            onSubmissionSuccess(fallbackItem, Boolean(existing));
+            return;
+          }
           setConfirmedSuccess({
             item: fallbackItem,
             message:
@@ -774,6 +785,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       // Success confirmed by Supabase database write
       onSaveWishlist(result.item);
+      if (onSubmissionSuccess) {
+        setIsSubmitting(false);
+        onSubmissionSuccess(result.item, false);
+        return;
+      }
       setConfirmedSuccess({
         item: result.item,
         message: result.message,
@@ -832,6 +848,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       // Overwrite confirmed and successfully written
       onSaveWishlist(result.item);
       setPendingOverwrite(null);
+      if (onSubmissionSuccess) {
+        setIsSubmitting(false);
+        onSubmissionSuccess(result.item, true);
+        return;
+      }
       setConfirmedSuccess({
         item: result.item,
         message: result.message,
@@ -896,15 +917,29 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         </div>
 
         {/* Current Approval Status Badge */}
-        <div className="sm:text-right">
+        <div className="sm:text-right space-y-1">
           <span className="text-[11px] text-stone-400 font-medium block">Catalog Status</span>
           {existing ? (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Live in Family Catalog
-            </span>
+            <div className="flex flex-col sm:items-end gap-1">
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Live in Family Catalog
+              </span>
+              {existing.isLate && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-300">
+                  <Clock className="w-3 h-3 text-purple-700" /> Submitted Late
+                </span>
+              )}
+            </div>
           ) : (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-stone-100 text-stone-700 border border-stone-300">
               Not Yet Submitted
+            </span>
+          )}
+          {initialEditorAcknowledgment && (
+            <span className="text-[10px] text-stone-500 italic block">
+              {initialEditorAcknowledgment === 'self'
+                ? '✓ Acknowledged: editing own wishlist'
+                : `✓ Acknowledged: editing on ${participant.name}'s behalf`}
             </span>
           )}
         </div>

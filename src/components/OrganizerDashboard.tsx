@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { Participant } from '../types';
+import { SUBMISSION_DEADLINE_ISO } from '../lib/constants/deadline';
 import {
   loginOrganizerAction,
   logoutOrganizerAction,
@@ -119,6 +120,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             imageUrl: p.activeWishlist.imageUrl,
             organizerNote: p.activeWishlist.rejectionReason,
             status: p.activeWishlist.status,
+            submittedAt: p.activeWishlist.submittedAt,
+            isLate: p.activeWishlist.isLate,
+            editorAcknowledgment: p.activeWishlist.editorAcknowledgment,
+            editorAcknowledgedAt: p.activeWishlist.editorAcknowledgedAt,
           }
         : undefined,
       fulfillment: {
@@ -963,15 +968,40 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         </div>
                         <span className="text-xs text-stone-500">{p.groupName}</span>
                       </div>
-                      <div>
+                      <div className="text-right">
                         {item ? (
-                          <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
-                            Live in Catalog
-                          </span>
+                          <div className="space-y-1 flex flex-col items-end">
+                            <div className="flex items-center gap-1">
+                              <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
+                                Live
+                              </span>
+                              {item.isLate ? (
+                                <span className="text-purple-900 bg-purple-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-purple-300 inline-flex items-center gap-0.5">
+                                  <Clock className="w-2.5 h-2.5 text-purple-700" /> Late
+                                </span>
+                              ) : (
+                                <span className="text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700" /> On Time
+                                </span>
+                              )}
+                            </div>
+                            {item.submittedAt && (
+                              <span className="text-[9px] text-stone-400 block">
+                                {new Date(item.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} at {new Date(item.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
-                            Awaiting Entry
-                          </span>
+                          <div>
+                            <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
+                              Awaiting Entry
+                            </span>
+                            {new Date() > new Date(SUBMISSION_DEADLINE_ISO) && (
+                              <span className="text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[9px] border border-rose-300 block mt-0.5">
+                                Overdue
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1028,6 +1058,22 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                             <Eye className="w-3 h-3 text-amber-700" />
                             <span>View Photo</span>
                           </button>
+                        </div>
+                      )}
+
+                      {item?.editorAcknowledgment && (
+                        <div className="pt-1 border-t border-stone-200">
+                          <span className="text-[10px] text-stone-400 block mb-0.5">Edit Acknowledgment:</span>
+                          <div className="text-[10px] font-medium bg-amber-50 text-amber-900 border border-amber-200 px-2 py-1 rounded">
+                            {item.editorAcknowledgment === 'self'
+                              ? '✓ Participant acknowledged editing own wishlist'
+                              : '✓ Someone acknowledged editing on behalf'}
+                            {item.editorAcknowledgedAt && (
+                              <span className="block text-[9px] text-stone-500">
+                                {new Date(item.editorAcknowledgedAt).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1096,7 +1142,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   <th className="py-3 px-4">Picture</th>
                   <th className="py-3 px-4">Cost</th>
                   <th className="py-3 px-4">Excess</th>
-                  <th className="py-3 px-4">Catalog Status</th>
+                  <th className="py-3 px-4">Submission Status & Timing</th>
                   <th className="py-3 px-4">Organizer Note / Action</th>
                 </tr>
               </thead>
@@ -1161,13 +1207,62 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           {item ? (
-                            <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
-                              Live in Catalog
-                            </span>
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
+                                  Live in Catalog
+                                </span>
+                                {item.isLate ? (
+                                  <span className="text-purple-900 bg-purple-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-purple-300 inline-flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-purple-700" />
+                                    <span>Late</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                                    <span>On Time</span>
+                                  </span>
+                                )}
+                              </div>
+                              {item.submittedAt && (
+                                <span className="text-[10px] text-stone-500 block">
+                                  Submitted: {new Date(item.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} at {new Date(item.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              )}
+                              {item.editorAcknowledgment && (
+                                <div
+                                  className="text-[10px] font-medium px-2 py-0.5 rounded border leading-tight mt-1"
+                                  style={{
+                                    backgroundColor: item.editorAcknowledgment === 'self' ? '#ecfdf5' : '#fffbeb',
+                                    borderColor: item.editorAcknowledgment === 'self' ? '#a7f3d0' : '#fde68a',
+                                    color: item.editorAcknowledgment === 'self' ? '#065f46' : '#92400e',
+                                  }}
+                                  title="Acknowledgment recorded before editing. Not verified identity."
+                                >
+                                  <span>
+                                    {item.editorAcknowledgment === 'self'
+                                      ? '✓ Self-acknowledged by participant'
+                                      : '✓ Acknowledged on behalf'}
+                                  </span>
+                                  {item.editorAcknowledgedAt && (
+                                    <span className="block text-[9px] opacity-75">
+                                      {new Date(item.editorAcknowledgedAt).toLocaleDateString()}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           ) : (
-                            <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
-                              Awaiting Entry
-                            </span>
+                            <div>
+                              <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
+                                Awaiting Entry
+                              </span>
+                              {new Date() > new Date(SUBMISSION_DEADLINE_ISO) && (
+                                <span className="text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[10px] border border-rose-300 block mt-1 w-fit">
+                                  Overdue
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="py-3 px-4">

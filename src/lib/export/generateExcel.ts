@@ -63,6 +63,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Additional Notes for Buyer', key: 'notes', width: 32 },
     { header: 'Fulfillment Status', key: 'fulfillment', width: 22 },
     { header: 'Picked By (Donor)', key: 'pickedBy', width: 24 },
+    { header: 'Submission Timing', key: 'submissionTiming', width: 20 },
   ];
 
   // Style header row
@@ -109,6 +110,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       notes: isSubmitted ? p.notes : '—',
       fulfillment: p.fulfillmentStatus,
       pickedBy: p.pickedBy || '',
+      submissionTiming: p.submissionTiming,
     });
 
     row.height = 24;
@@ -389,6 +391,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Granted on Dec 25?', key: 'granted', width: 22 },
     { header: 'Recipient Signature / Verification', key: 'signature', width: 30 },
     { header: 'Organizer Audit Notes', key: 'notes', width: 32 },
+    { header: 'Submission Timing', key: 'submissionTiming', width: 20 },
   ];
 
   const trackingHeader = wsTracking.getRow(1);
@@ -418,6 +421,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       granted: isSubmitted ? p.fulfillmentStatus : '—',
       signature: '', // Blank for physical sign-off
       notes: p.fulfillmentNotes || '',
+      submissionTiming: p.submissionTiming,
     });
 
     row.height = 24;

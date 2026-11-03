@@ -2,6 +2,7 @@ import 'server-only';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase/server';
 import { INITIAL_PARTICIPANTS, FAMILY_GROUPS } from '../../data/mockData';
 import { FamilyGroupId } from '../../types';
+import { isSubmissionLate, getParticipantSubmissionTiming } from '../constants/deadline';
 
 export interface ExportParticipantRow {
   no: number;
@@ -28,6 +29,8 @@ export interface ExportParticipantRow {
   pickedBy: string;
   fulfillmentNotes: string;
   submittedAt: string | null;
+  isLate: boolean;
+  submissionTiming: 'On Time' | 'Late' | 'Overdue' | 'Awaiting';
 }
 
 export interface ExportGroupSummaryRow {
@@ -204,6 +207,17 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         }
       }
 
+      const isLate = hasWishlist && isSubmissionLate(w?.submitted_at);
+      const rawTiming = getParticipantSubmissionTiming(hasWishlist, w?.submitted_at);
+      const submissionTiming: ExportParticipantRow['submissionTiming'] =
+        rawTiming === 'on_time'
+          ? 'On Time'
+          : rawTiming === 'late'
+          ? 'Late'
+          : rawTiming === 'overdue'
+          ? 'Overdue'
+          : 'Awaiting';
+
       return {
         no: index + 1,
         participantId: p.id,
@@ -229,6 +243,8 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         pickedBy: f?.picked_by || '',
         fulfillmentNotes: f?.notes || '',
         submittedAt: w?.submitted_at || null,
+        isLate,
+        submissionTiming,
       };
     });
 
@@ -334,6 +350,17 @@ function buildMockExportData(
       }
     }
 
+    const isLate = hasWishlist && isSubmissionLate(w?.submittedAt);
+    const rawTiming = getParticipantSubmissionTiming(hasWishlist, w?.submittedAt);
+    const submissionTiming: ExportParticipantRow['submissionTiming'] =
+      rawTiming === 'on_time'
+        ? 'On Time'
+        : rawTiming === 'late'
+        ? 'Late'
+        : rawTiming === 'overdue'
+        ? 'Overdue'
+        : 'Awaiting';
+
     return {
       no: index + 1,
       participantId: p.id,
@@ -359,6 +386,8 @@ function buildMockExportData(
       pickedBy: p.fulfillment?.pickedBy || '',
       fulfillmentNotes: p.fulfillment?.notes || '',
       submittedAt: w?.submittedAt || null,
+      isLate,
+      submissionTiming,
     };
   });
 

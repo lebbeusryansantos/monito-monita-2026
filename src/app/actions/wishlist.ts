@@ -4,6 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { WishlistItem } from '../../types';
 import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
+import { isSubmissionLate } from '../../lib/constants/deadline';
+import {
+  setEditorAcknowledgment,
+  getEditorAcknowledgment,
+  StoredAcknowledgment,
+} from '../../lib/data/acknowledgment';
 import {
   validateAndProcessImage,
   uploadWishlistImageToStorage,
@@ -39,6 +45,57 @@ const VALID_PARTICIPANT_IDS = new Set([
   'p-lorenz', 'p-hazel'
 ]);
 
+/**
+ * Server Action: Records an editor acknowledgment ("self" or "behalf")
+ * before permitting wishlist edits.
+ *
+ * Rules:
+ * - No PIN/password required.
+ * - Records acknowledgment type and server-authoritative timestamp.
+ * - Stores in-memory and attempts audit table write if configured.
+ * - Sequestered from public catalog queries.
+ */
+export async function recordEditAcknowledgmentAction(
+  participantId: string,
+  acknowledgmentType: 'self' | 'behalf'
+): Promise<{ success: boolean; message?: string; acknowledgedAt?: string }> {
+  if (!participantId || !VALID_PARTICIPANT_IDS.has(participantId.trim())) {
+    return { success: false, message: 'Invalid participant identifier.' };
+  }
+  if (acknowledgmentType !== 'self' && acknowledgmentType !== 'behalf') {
+    return { success: false, message: 'Invalid acknowledgment type.' };
+  }
+
+  const cleanId = participantId.trim();
+  const now = new Date().toISOString();
+
+  // Store in memory cache
+  setEditorAcknowledgment(cleanId, {
+    type: acknowledgmentType,
+    acknowledgedAt: now,
+  });
+
+  // Attempt database persistence in dedicated audit table if client is available
+  if (isSupabaseServerConfigured) {
+    const client = getSupabaseServerClient();
+    if (client) {
+      try {
+        await client
+          .from('edit_acknowledgments')
+          .insert({
+            participant_id: cleanId,
+            acknowledgment_type: acknowledgmentType,
+            acknowledged_at: now,
+          });
+      } catch {
+        // Table may not yet be created via migration; in-memory cache guarantees organizer visibility
+      }
+    }
+  }
+
+  return { success: true, acknowledgedAt: now };
+}
+
 export interface SubmitWishlistInput {
   participantId: string;
   giftName: string;
@@ -52,6 +109,8 @@ export interface SubmitWishlistInput {
   agreedToRules: boolean;
   confirmOverwrite?: boolean;
   expectedWishlistId?: string; // Required when confirmOverwrite is true for Optimistic Concurrency Control (OCC)
+  editorAcknowledgment?: 'self' | 'behalf';
+  editorAcknowledgedAt?: string;
 }
 
 export interface ExistingWishlistSummary {
@@ -524,6 +583,8 @@ export async function submitWishlistAction(
 
       revalidatePath('/');
 
+      const ack = getEditorAcknowledgment(sanitized.participantId);
+
       return {
         success: true,
         item: {
@@ -541,6 +602,9 @@ export async function submitWishlistAction(
           notes: insertedRecord.notes || undefined,
           status: 'approved',
           submittedAt: insertedRecord.submitted_at,
+          isLate: isSubmissionLate(insertedRecord.submitted_at),
+          editorAcknowledgment: input.editorAcknowledgment || ack?.type,
+          editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
         },
         isOverwrite: false,
         message: 'Your wishlist was successfully saved to the database and is live in the catalog!',
@@ -556,6 +620,8 @@ export async function submitWishlistAction(
       };
     }
 
+    // IMPORTANT: Preserve original submission timestamp when an existing wishlist is edited.
+    // If an on-time wishlist is edited after the deadline, do not classify it as late.
     const recordToUpdate = {
       gift_name: sanitized.giftName,
       unit_price: sanitized.unitPrice,
@@ -566,7 +632,6 @@ export async function submitWishlistAction(
       image_url: finalImageUrl,
       notes: finalNotes,
       status: 'approved',
-      submitted_at: now,
       updated_at: now,
     };
 
@@ -628,6 +693,16 @@ export async function submitWishlistAction(
 
     revalidatePath('/');
 
+    // Record editor acknowledgment if provided
+    if (input.editorAcknowledgment) {
+      setEditorAcknowledgment(sanitized.participantId, {
+        type: input.editorAcknowledgment,
+        acknowledgedAt: input.editorAcknowledgedAt || now,
+      });
+    }
+
+    const ack = getEditorAcknowledgment(sanitized.participantId);
+
     return {
       success: true,
       item: {
@@ -645,6 +720,9 @@ export async function submitWishlistAction(
         notes: updatedRecord.notes || undefined,
         status: 'approved',
         submittedAt: updatedRecord.submitted_at,
+        isLate: isSubmissionLate(updatedRecord.submitted_at),
+        editorAcknowledgment: input.editorAcknowledgment || ack?.type,
+        editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
       },
       isOverwrite: true,
       message: 'Your wishlist was successfully updated and saved to the database!',

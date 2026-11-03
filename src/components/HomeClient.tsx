@@ -28,6 +28,16 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const [groups] = useState<FamilyGroup[]>(initialGroups);
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
 
+  // Feature 1: Clear submission success feedback displayed in catalog after automatic logout
+  const [submissionSuccessNotification, setSubmissionSuccessNotification] = useState<{
+    participantName: string;
+    giftName: string;
+    isOverwrite: boolean;
+  } | null>(null);
+
+  // Feature 3: Active editor acknowledgment tracked per participant
+  const [activeAcknowledgment, setActiveAcknowledgment] = useState<Record<string, 'self' | 'behalf'>>({});
+
   // Compute counts
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
 
@@ -74,10 +84,14 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   };
 
   // Direct submission flow: bypasses "Choose Your Name" when clicking "Are you X? Submit here ->"
-  const handleOpenSubmitWishlist = (p?: Participant) => {
+  // or when clicking "Are you X? Edit your wishlist here" (Feature 2 & 3)
+  const handleOpenSubmitWishlist = (p?: Participant, acknowledgment?: 'self' | 'behalf') => {
     if (p) {
       const fresh = participants.find((item) => item.id === p.id) || p;
       setCurrentParticipant(fresh);
+      if (acknowledgment) {
+        setActiveAcknowledgment((prev) => ({ ...prev, [fresh.id]: acknowledgment }));
+      }
       try {
         sessionStorage.setItem('mm_selected_participant_id', fresh.id);
         const url = new URL(window.location.href);
@@ -101,6 +115,32 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     } catch {
       // Safe fallback
     }
+  };
+
+  // Feature 1: Automatic Logout After Successful Submission
+  // Validates and confirms save, logs out participant, displays clear success notification,
+  // and returns participant cleanly to the public catalog.
+  const handleSubmissionSuccess = (item: WishlistItem, isOverwrite: boolean) => {
+    // 1. Update in-memory roster with saved wishlist item
+    handleSaveWishlist(item);
+
+    // 2. Identify participant name for notification
+    const matched = participants.find((p) => p.id === item.participantId);
+    const participantName = matched?.name || currentParticipant?.name || 'Participant';
+
+    // 3. Automatically sign out the participant
+    handleLogout();
+
+    // 4. Set prominent success notification banner for the catalog
+    setSubmissionSuccessNotification({
+      participantName,
+      giftName: item.giftName,
+      isOverwrite,
+    });
+
+    // 5. Return to public family catalog
+    setActiveTab('catalog');
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   // Participant saves/updates wishlist (directly published to family catalog)
@@ -251,6 +291,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             participants={participants}
             groups={groups}
             onOpenSubmitWishlist={handleOpenSubmitWishlist}
+            submissionSuccessNotification={submissionSuccessNotification}
+            onDismissNotification={() => setSubmissionSuccessNotification(null)}
           />
         )}
 
@@ -269,6 +311,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 onSaveWishlist={handleSaveWishlist}
                 onBackToCatalog={() => setActiveTab('catalog')}
                 onLogout={handleLogout}
+                onSubmissionSuccess={handleSubmissionSuccess}
+                initialEditorAcknowledgment={activeAcknowledgment[currentParticipant.id]}
               />
             )}
           </div>

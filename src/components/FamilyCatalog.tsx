@@ -1,22 +1,45 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { Search, Filter, Sparkles, Gift, Users, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  Search,
+  Filter,
+  Sparkles,
+  Gift,
+  Users,
+  AlertCircle,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  Check,
+} from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
 import { GiftDetailModal } from './GiftDetailModal';
+import { EditConfirmationModal } from './EditConfirmationModal';
+import { DeadlineCountdown } from './DeadlineCountdown';
 import { BackToTopButton } from './BackToTopButton';
+import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
 
 interface FamilyCatalogProps {
   participants: Participant[];
   groups: FamilyGroup[];
-  onOpenSubmitWishlist: (participant?: Participant) => void;
+  onOpenSubmitWishlist: (participant?: Participant, acknowledgment?: 'self' | 'behalf') => void;
+  submissionSuccessNotification?: {
+    participantName: string;
+    giftName: string;
+    isOverwrite: boolean;
+  } | null;
+  onDismissNotification?: () => void;
 }
 
 export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   participants,
   groups,
   onOpenSubmitWishlist,
+  submissionSuccessNotification,
+  onDismissNotification,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
@@ -25,6 +48,20 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     participant: Participant;
     item: WishlistItem;
   } | null>(null);
+
+  // Edit confirmation dialog state (Feature 3)
+  const [confirmingEditParticipant, setConfirmingEditParticipant] = useState<Participant | null>(null);
+
+  // Dynamic deadline & urgency tracking for unsubmitted progression (Feature 4 & 5)
+  const [deadlineStatus, setDeadlineStatus] = useState<DeadlineRemaining>(() => getDeadlineRemaining());
+
+  useEffect(() => {
+    setDeadlineStatus(getDeadlineRemaining());
+    const interval = setInterval(() => {
+      setDeadlineStatus(getDeadlineRemaining());
+    }, 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Stats across the official 29-member roster
   const totalParticipants = participants.length;
@@ -37,6 +74,16 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     () => participants.filter((p) => p.activeWishlist && p.activeWishlist.excess > 0).length,
     [participants]
   );
+
+  // Trigger edit confirmation dialog (Feature 2 & 3)
+  const handleTriggerEditConfirmation = (participant: Participant) => {
+    setConfirmingEditParticipant(participant);
+  };
+
+  const handleConfirmEdit = (participant: Participant, acknowledgmentType: 'self' | 'behalf') => {
+    setConfirmingEditParticipant(null);
+    onOpenSubmitWishlist(participant, acknowledgmentType);
+  };
 
   // Filter participants by group, submission status, and search query
   const filteredParticipants = useMemo(() => {
@@ -64,10 +111,84 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     });
   }, [participants, selectedGroup, statusFilter, searchQuery]);
 
+  // Unsubmitted badge styling helper with progressive urgency (Feature 4)
+  const renderUnsubmittedBadge = () => {
+    if (deadlineStatus.isPassed) {
+      return (
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-100 text-rose-950 border border-rose-400 w-full justify-center shadow-2xs">
+          <AlertTriangle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+          <span>Overdue (Late submissions accepted)</span>
+        </div>
+      );
+    }
+
+    if (deadlineStatus.urgency === 'very_close') {
+      return (
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-950 border border-rose-300 w-full justify-center">
+          <AlertCircle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+          <span>Urgent: Due Soon (Wishlist Needed)</span>
+        </div>
+      );
+    }
+
+    if (deadlineStatus.urgency === 'approaching') {
+      return (
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-950 border border-amber-300 w-full justify-center">
+          <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>Deadline Approaching — Awaiting Wishlist</span>
+        </div>
+      );
+    }
+
+    // Normal / Far from deadline (> 7 days) -> Yellow
+    return (
+      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-yellow-50 text-yellow-950 border border-yellow-300 w-full justify-center">
+        <Clock className="w-3.5 h-3.5 text-yellow-700 shrink-0" />
+        <span>Awaiting Wishlist (Not yet submitted)</span>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
-      {/* Festive Hero Greeting */}
-      <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0f4c3a] via-[#145a46] to-[#0a3528] text-white p-5 sm:p-10 shadow-xl border border-emerald-900/40">
+      {/* Submission Success Banner (Feature 1: Automatic Logout feedback) */}
+      {submissionSuccessNotification && (
+        <div
+          role="alert"
+          className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-md flex items-start justify-between gap-3 animate-in fade-in slide-in-from-top-2"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+              <Check className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-sm sm:text-base font-extrabold text-emerald-950">
+                {submissionSuccessNotification.isOverwrite
+                  ? `${submissionSuccessNotification.participantName}'s Wishlist Updated! 🎄`
+                  : `${submissionSuccessNotification.participantName}'s Wishlist Saved! 🎄`}
+              </h2>
+              <p className="text-xs sm:text-sm text-emerald-900 leading-relaxed">
+                Gift request for <strong>{submissionSuccessNotification.giftName}</strong> was successfully confirmed and saved to the family catalog.
+              </p>
+              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-100/70 px-2.5 py-0.5 rounded-full border border-emerald-300">
+                <span>✓ Automatically signed out for your privacy & session security.</span>
+              </div>
+            </div>
+          </div>
+          {onDismissNotification && (
+            <button
+              onClick={onDismissNotification}
+              className="text-emerald-700 hover:text-emerald-950 p-1.5 rounded-xl hover:bg-emerald-100 transition-colors cursor-pointer shrink-0"
+              aria-label="Dismiss success notification"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Festive Hero Greeting with Deadline Countdown */}
+      <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0f4c3a] via-[#145a46] to-[#0a3528] text-white p-5 sm:p-8 shadow-xl border border-emerald-900/40 space-y-5">
         <div className="relative z-10 max-w-3xl space-y-2.5 sm:space-y-3">
           <div className="inline-flex items-center gap-1.5 sm:gap-2 bg-amber-400/20 text-amber-200 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full border border-amber-400/30">
             <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -95,6 +216,11 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
               </span>
             )}
           </div>
+        </div>
+
+        {/* Feature 5: Prominently Defined Deadline Countdown */}
+        <div className="relative z-10 pt-2 border-t border-emerald-800/60">
+          <DeadlineCountdown variant="banner" />
         </div>
 
         {/* Decorative background glow */}
@@ -125,11 +251,12 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             )}
           </div>
 
+          {/* Neutral Spruce Action Button (Contrast fix for Feature 4) */}
           <button
             onClick={() => onOpenSubmitWishlist()}
-            className="w-full sm:w-auto px-4 py-2.5 bg-[#991b1b] hover:bg-[#7f1d1d] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
-            <Gift className="w-4 h-4" />
+            <Gift className="w-4 h-4 text-amber-300" />
             <span>Submit or Edit My Wishlist</span>
           </button>
         </div>
@@ -154,7 +281,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               statusFilter === 'submitted'
                 ? 'bg-[#0f4c3a] text-white shadow-xs'
-                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-300'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -164,8 +291,8 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             onClick={() => setStatusFilter('unsubmitted')}
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               statusFilter === 'unsubmitted'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                ? 'bg-amber-700 text-white shadow-xs'
+                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
             }`}
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -215,7 +342,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
       {filteredParticipants.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {filteredParticipants.map((p) => {
-            // Case A: Participant has submitted a wishlist -> Display live GiftCard immediately
+            // Case A: Participant has submitted a wishlist -> Display live GiftCard with immediate edit shortcut (Feature 2)
             if (p.activeWishlist) {
               return (
                 <GiftCard
@@ -223,11 +350,12 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   participant={p}
                   item={p.activeWishlist}
                   onClick={() => setActiveModalData({ participant: p, item: p.activeWishlist! })}
+                  onEditWishlist={(target) => handleTriggerEditConfirmation(target)}
                 />
               );
             }
 
-            // Case B: Participant has NOT submitted a wishlist yet -> Display clear unsubmitted status card
+            // Case B: Participant has NOT submitted a wishlist yet -> Display clear unsubmitted status card with dynamic urgency (Feature 4)
             return (
               <div
                 key={p.id}
@@ -254,14 +382,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                     </p>
                   </div>
 
-                  {/* Submission Status Badge */}
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 w-full justify-center">
-                    <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                    <span>Wishlist not submitted yet.</span>
-                  </div>
+                  {/* Progressive Urgency Submission Status Badge (Feature 4) */}
+                  {renderUnsubmittedBadge()}
 
                   <p className="text-xs text-stone-500 leading-relaxed">
-                    This participant has not submitted their gift request yet. Check back soon or remind them to submit their wishlist!
+                    {deadlineStatus.isPassed
+                      ? 'The official deadline has passed, but late submissions are still accepted! Remind this member to submit.'
+                      : 'This participant has not submitted their gift request yet. Check back soon or remind them to submit their wishlist!'}
                   </p>
                 </div>
 
@@ -270,7 +397,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   onClick={() => onOpenSubmitWishlist(p)}
                   className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center"
                 >
-                  <Gift className="w-3.5 h-3.5 text-[#991b1b] shrink-0" />
+                  <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
                   <span className="truncate max-w-[240px]">Are you {p.name}? Submit here &rarr;</span>
                 </button>
               </div>
@@ -307,14 +434,27 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
       {/* Back to Top Navigation */}
       <BackToTopButton variant="section" />
 
-      {/* Modal Dialog */}
+      {/* Gift Detail Modal */}
       {activeModalData && (
         <GiftDetailModal
           isOpen={!!activeModalData}
           onClose={() => setActiveModalData(null)}
           participant={activeModalData.participant}
           item={activeModalData.item}
-          onEditWishlist={(participant) => onOpenSubmitWishlist(participant)}
+          onEditWishlist={(participant) => {
+            setActiveModalData(null);
+            handleTriggerEditConfirmation(participant);
+          }}
+        />
+      )}
+
+      {/* Feature 3: Edit Confirmation Dialog */}
+      {confirmingEditParticipant && (
+        <EditConfirmationModal
+          isOpen={!!confirmingEditParticipant}
+          participant={confirmingEditParticipant}
+          onClose={() => setConfirmingEditParticipant(null)}
+          onConfirm={handleConfirmEdit}
         />
       )}
     </div>

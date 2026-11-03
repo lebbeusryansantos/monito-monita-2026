@@ -2,6 +2,7 @@ import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import { INITIAL_PARTICIPANTS, FAMILY_GROUPS } from '../../data/mockData';
 import { Participant, FamilyGroup, WishlistItem, FamilyGroupId } from '../../types';
+import { isSubmissionLate } from '../constants/deadline';
 
 export type CatalogDataSource = 'supabase' | 'mock_unconfigured' | 'mock_fallback';
 
@@ -117,6 +118,7 @@ export function mapDatabaseToUI(
       notes: row.notes || undefined,
       status: 'approved',
       submittedAt: row.submitted_at,
+      isLate: isSubmissionLate(row.submitted_at),
     };
     wishlistByParticipant.set(row.participant_id, item);
   });

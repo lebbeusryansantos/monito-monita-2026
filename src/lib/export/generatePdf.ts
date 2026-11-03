@@ -57,7 +57,9 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(30, 41, 59);
-  const summaryText = `Roster: ${data.totals.totalParticipants} Members  •  Submitted: ${data.totals.totalSubmitted}  •  Awaiting: ${data.totals.totalMissing}  •  Submission Rate: ${(data.totals.submissionRate * 100).toFixed(1)}%  •  Total Gift Value: ₱${data.totals.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}  •  Excess Shouldered: ₱${data.totals.totalExcess.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+  const lateCount = data.participants.filter((p) => p.isLate).length;
+  const lateNote = lateCount > 0 ? `  •  Late: ${lateCount}` : '';
+  const summaryText = `Roster: ${data.totals.totalParticipants} Members  •  Submitted: ${data.totals.totalSubmitted}  •  Awaiting: ${data.totals.totalMissing}${lateNote}  •  Submission Rate: ${(data.totals.submissionRate * 100).toFixed(1)}%  •  Total Gift Value: ₱${data.totals.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}  •  Excess Shouldered: ₱${data.totals.totalExcess.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   doc.text(summaryText, 14, 33);
 
   // Group participants by family group
@@ -122,8 +124,10 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
         p.name,
         isSubmitted
           ? p.isSurprise
-            ? `${p.giftName} (Surprise)`
-            : p.giftName
+            ? `${p.giftName} (Surprise)${p.isLate ? ' [LATE]' : ''}`
+            : `${p.giftName}${p.isLate ? ' [LATE]' : ''}`
+          : p.submissionTiming === 'Overdue'
+          ? '— [Overdue — Not Submitted]'
           : '— [Wishlist Not Submitted]',
         isSubmitted ? formatCurrency(p.unitPrice) : '—',
         isSubmitted ? (p.quantity ?? 1).toString() : '—',

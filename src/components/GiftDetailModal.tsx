@@ -36,7 +36,13 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
               <span className="bg-amber-400/20 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/30 font-semibold truncate shrink-0">
                 {participant.groupName}
               </span>
-              <span className="text-emerald-100 text-xs truncate">Official 2026 Wishlist</span>
+              {item.isLate ? (
+                <span className="bg-purple-900/60 text-purple-200 text-xs px-2.5 py-0.5 rounded-full border border-purple-400/40 font-semibold truncate shrink-0">
+                  Submitted Late
+                </span>
+              ) : (
+                <span className="text-emerald-100 text-xs truncate">Official 2026 Wishlist</span>
+              )}
             </div>
             <button
               onClick={onClose}
