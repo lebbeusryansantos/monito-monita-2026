@@ -63,9 +63,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     isInitialSurprise ? (existing?.giftName || 'Kahit ano') : (existing?.giftName ?? '')
   );
   const [unitPrice, setUnitPrice] = useState<string>(
-    existing ? existing.unitPrice.toString() : '500'
+    existing ? (existing.isSurprise ? '500' : existing.unitPrice.toString()) : '500'
   );
-  const [quantity, setQuantity] = useState<number>(existing?.quantity ?? 1);
+  const [quantity, setQuantity] = useState<number>(existing?.isSurprise ? 1 : (existing?.quantity ?? 1));
   const [specifications, setSpecifications] = useState<string>(
     isInitialSurprise ? '' : (existing?.specifications ?? '')
   );
@@ -132,16 +132,23 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       (procurementSource.trim().length >= 3 || isNA(procurementSource)) &&
       procurementSource.trim().length <= FIELD_LIMITS.PROCUREMENT_SOURCE_MAX);
 
-  // Step 4: Unit Price and Quantity - Enabled ONLY after preceding required fields are valid (enabled in Kahit Ano)
-  const isNumericFieldsEnabled = isSurprise || isProcurementValid;
+  // Step 4 & Step 5: Unit Price and Quantity
+  // When Kahit Ano is selected: price is fixed at ₱500 and quantity at 1, inputs are disabled.
+  // For regular gifts: editable only after procurement source is valid.
+  const isNumericFieldsEnabled = !isSurprise && isProcurementValid;
+  const isPriceAndQtyEditable = isNumericFieldsEnabled;
   const priceValidation = validateUnitPrice(unitPrice);
-  const isPriceValid = isNumericFieldsEnabled && priceValidation.isValid;
+  const isPriceValid = isSurprise || (isNumericFieldsEnabled && priceValidation.isValid);
 
   const quantityValidation = validateQuantity(quantity);
-  const isQuantityValid = isNumericFieldsEnabled && quantityValidation.isValid;
+  const isQuantityValid = isSurprise || (isNumericFieldsEnabled && quantityValidation.isValid);
 
-  // Step 5: Additional Notes - Required for all gifts (min 3 chars or N/A, max 500)
-  const isNotesEnabled = isNumericFieldsEnabled;
+  // Step 6: Additional Requests / Notes - ALWAYS required in both regular gift and Kahit Ano
+  // When Kahit Ano is selected: proceeds directly to Step 6 without requiring price/qty interaction.
+  // For regular gifts: enabled once preceding price and quantity steps are valid.
+  const isNotesEnabled = isSurprise
+    ? isGiftNameValid
+    : isNumericFieldsEnabled && priceValidation.isValid && quantityValidation.isValid;
   const isNotesValid =
     isNotesEnabled &&
     notes.trim().length > 0 &&
@@ -335,8 +342,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   // Excess = max(0, total cost - ₱500)
   const parsedPrice = parseFloat(unitPrice);
   const isValidPrice = !isNaN(parsedPrice) && parsedPrice >= 0;
-  const totalCost = isValidPrice ? parsedPrice * quantity : 0;
-  const excess = isValidPrice ? Math.max(0, totalCost - 500) : 0;
+  // For Kahit Ano: Total Cost is fixed at ₱500, Subsidized Budget ₱500, Excess ₱0
+  const totalCost = isSurprise ? 500 : (isValidPrice ? parsedPrice * quantity : 0);
+  const excess = isSurprise ? 0 : (isValidPrice ? Math.max(0, totalCost - 500) : 0);
 
   // Handle Surprise Clause Toggle with Kahit Ano rules
   const handleToggleSurprise = (checked: boolean) => {
@@ -356,16 +364,31 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
       // Set Gift Item Name to the exact visible value "Kahit ano"
       setGiftName('Kahit ano');
-      // Set Unit Price to ₱500 default (user can still edit)
+      // Set Unit Price to ₱500 fixed
       setUnitPrice('500');
-      // Reset Quantity to 1
+      // Reset Quantity to 1 fixed
       setQuantity(1);
       // Clear old item-specific Technical Specifications & Procurement Source
       setSpecifications('');
       setProcurementSource('');
       // Preserve custom buyer notes (notes field left untouched)
-      setValidationErrors({});
-      setTouched({});
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.giftName;
+        delete next.specifications;
+        delete next.procurementSource;
+        delete next.unitPrice;
+        delete next.quantity;
+        return next;
+      });
+      setTouched((prev) => ({
+        ...prev,
+        giftName: true,
+        specifications: false,
+        procurementSource: false,
+        unitPrice: false,
+        quantity: false,
+      }));
     } else {
       // 2. Disabling Kahit Ano:
       // Clear Gift Item Name rather than restoring stale values
@@ -538,7 +561,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       }
     }
 
-    if (field === 'unitPrice' && isNumericFieldsEnabled) {
+    if (field === 'unitPrice' && isPriceAndQtyEditable) {
       const priceVal = validateUnitPrice(unitPrice);
       if (!priceVal.isValid) {
         setValidationErrors((prev) => ({ ...prev, unitPrice: priceVal.error || 'Please fill this up.' }));
@@ -547,7 +570,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       }
     }
 
-    if (field === 'quantity' && isNumericFieldsEnabled) {
+    if (field === 'quantity' && isPriceAndQtyEditable) {
       const qtyVal = validateQuantity(quantity);
       if (!qtyVal.isValid) {
         setValidationErrors((prev) => ({ ...prev, quantity: qtyVal.error || 'Quantity must be at least 1.' }));
@@ -593,23 +616,23 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       }
     }
 
-    // 4. Unit Price (when enabled)
-    if (isNumericFieldsEnabled) {
+    // 4. Unit Price (only for regular gifts when editable; fixed for Kahit Ano)
+    if (!isSurprise && isPriceAndQtyEditable) {
       const priceVal = validateUnitPrice(unitPrice);
       if (!priceVal.isValid) {
         errors.unitPrice = priceVal.error || 'Please fill this up.';
       }
     }
 
-    // 5. Quantity (when enabled)
-    if (isNumericFieldsEnabled) {
+    // 5. Quantity (only for regular gifts when editable; fixed for Kahit Ano)
+    if (!isSurprise && isPriceAndQtyEditable) {
       const qtyVal = validateQuantity(quantity);
       if (!qtyVal.isValid) {
         errors.quantity = qtyVal.error || 'Quantity must be at least 1.';
       }
     }
 
-    // 6. Additional Notes for Buyer (Required for all gifts including Kahit Ano, min 3 chars, N/A allowed)
+    // 6. Step 6: Any other requests? (ALWAYS REQUIRED in both regular gift and Kahit Ano)
     if (isNotesEnabled) {
       const trimmed = notes.trim();
       if (!trimmed) {
@@ -619,6 +642,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       } else if (trimmed.length > FIELD_LIMITS.NOTES_MAX) {
         errors.notes = `Maximum length is ${FIELD_LIMITS.NOTES_MAX} characters.`;
       }
+    } else {
+      errors.notes = 'Please fill this up.';
     }
 
     // 7. Agreement Checkbox
@@ -671,8 +696,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     return {
       participantId: participant.id,
       giftName: effectiveGiftName,
-      unitPrice: parsedPrice,
-      quantity,
+      unitPrice: isSurprise ? 500 : parsedPrice,
+      quantity: isSurprise ? 1 : quantity,
       isSurprise,
       specifications: isSurprise ? undefined : specifications.trim() || undefined,
       procurementSource: isSurprise ? undefined : procurementSource.trim() || undefined,
@@ -1150,6 +1175,15 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             </div>
           )}
 
+          {isSurprise && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong>Fixed for Kahit Ano:</strong> Unit price is fixed at ₱500.00 and quantity is fixed at 1 (subsidized in full with ₱0.00 excess).
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Step 4: Unit Price */}
             <div className="space-y-1.5">
@@ -1172,7 +1206,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   type="text"
                   inputMode="decimal"
                   disabled={!isNumericFieldsEnabled}
-                  value={unitPrice}
+                  value={isSurprise ? '500' : unitPrice}
                   onChange={(e) => handlePriceChange(e.target.value)}
                   onBlur={() => handleBlur('unitPrice')}
                   placeholder="450.00"
@@ -1222,7 +1256,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   min={FIELD_LIMITS.QUANTITY_MIN}
                   max={FIELD_LIMITS.QUANTITY_MAX}
                   disabled={!isNumericFieldsEnabled}
-                  value={quantity}
+                  value={isSurprise ? 1 : quantity}
                   onChange={(e) => handleQuantityChange(parseInt(e.target.value, 10) || 1)}
                   onBlur={() => handleBlur('quantity')}
                   aria-invalid={!!validationErrors.quantity}
@@ -1436,7 +1470,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             <span className="text-[10px] text-stone-400">{notes.length} / {FIELD_LIMITS.NOTES_MAX} characters</span>
           </div>
           <p className="text-xs text-stone-500">
-            Add anything else we should know about your gift.
+            Add anything else we should know about your gift. If you have no additional requests, enter N/A.
           </p>
           <textarea
             id="notesInput"
@@ -1467,7 +1501,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             aria-describedby={validationErrors.notes ? 'notesInput-error' : undefined}
             placeholder={
               isNotesEnabled
-                ? 'e.g. Please avoid a different color. Enter N/A if you have no additional requests.'
+                ? 'e.g. Please avoid a different color. If you have no additional requests, enter N/A.'
                 : 'Complete the previous step first to unlock this field.'
             }
             className={`w-full px-4 py-2.5 rounded-xl border text-sm transition ${

@@ -220,12 +220,17 @@ function validateAndSanitize(
   let finalSpecifications: string | undefined = undefined;
   let finalProcurementSource: string | undefined = undefined;
   let finalNotes: string | undefined = undefined;
+  let finalUnitPrice: number;
+  let finalQuantity: number;
 
   if (isGenuineKahitAno) {
     finalGiftName = 'Kahit ano';
     finalIsSurprise = true;
     finalSpecifications = undefined;
     finalProcurementSource = undefined;
+    // Kahit Ano pricing is fixed at ₱500 and quantity at 1 (subsidized in full with ₱0 excess)
+    finalUnitPrice = 500;
+    finalQuantity = 1;
   } else {
     // Specific Item Validation
     finalIsSurprise = false;
@@ -283,42 +288,42 @@ function validateAndSanitize(
       };
     }
     finalProcurementSource = isNA(sourceValidation.trimmed) ? undefined : sourceValidation.trimmed;
+
+    // 4. Unit Price Validation (Applies to regular gifts: min 1, max 9999.99, max 2 decimals)
+    const priceValidation = validateUnitPrice(input.unitPrice);
+    if (!priceValidation.isValid) {
+      return { isValid: false, error: priceValidation.error || 'Please enter a valid price amount.' };
+    }
+    finalUnitPrice = priceValidation.parsedNumber;
+
+    // 5. Quantity Validation (Applies to regular gifts: integer 1 to 10)
+    const qtyValidation = validateQuantity(input.quantity);
+    if (!qtyValidation.isValid) {
+      return { isValid: false, error: qtyValidation.error || 'Please enter a valid quantity.' };
+    }
+    finalQuantity = qtyValidation.parsedNumber;
   }
 
-  // 3D. Additional Notes (Required for all gifts including Kahit Ano, min 3 chars, N/A allowed)
-  if (!input.notes || typeof input.notes !== 'string') {
+  // 3D. Step 6: Additional Notes / Requests (ALWAYS required for all gifts including Kahit Ano)
+  if (!input.notes || typeof input.notes !== 'string' || !input.notes.trim()) {
     return {
       isValid: false,
-      error: 'Additional notes are required. Enter special instructions or "N/A" if none.',
+      error: 'Please fill this up.',
     };
   }
   const notesValidation = validateTextField(input.notes, {
     minLength: FIELD_LIMITS.NOTES_MIN,
     maxLength: FIELD_LIMITS.NOTES_MAX,
     allowNA: true,
-    fieldName: 'Additional notes',
+    fieldName: 'Additional requests',
   });
   if (!notesValidation.isValid) {
     return {
       isValid: false,
-      error: notesValidation.error || 'Additional notes must be at least 3 characters (or "N/A").',
+      error: notesValidation.error || 'Enter at least 3 characters.',
     };
   }
   finalNotes = isNA(notesValidation.trimmed) ? undefined : notesValidation.trimmed;
-
-  // 4. Unit Price Validation (Applies to all: min 1, max 9999.99, max 2 decimals)
-  const priceValidation = validateUnitPrice(input.unitPrice);
-  if (!priceValidation.isValid) {
-    return { isValid: false, error: priceValidation.error || 'Please enter a valid price amount.' };
-  }
-  const finalUnitPrice = priceValidation.parsedNumber;
-
-  // 5. Quantity Validation (Applies to all: integer 1 to 10)
-  const qtyValidation = validateQuantity(input.quantity);
-  if (!qtyValidation.isValid) {
-    return { isValid: false, error: qtyValidation.error || 'Please enter a valid quantity.' };
-  }
-  const finalQuantity = qtyValidation.parsedNumber;
 
   // 6. Image URL Validation (Optional for specific items, cleared for Kahit Ano)
   let validatedImageUrl: string | undefined = undefined;
