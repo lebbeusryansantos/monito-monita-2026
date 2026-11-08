@@ -64,16 +64,9 @@ export const GiftCard: React.FC<GiftCardProps> = ({
             <span className="font-bold text-sm tracking-wide drop-shadow-sm truncate pr-2">
               {participant.name}
             </span>
-            {isLate ? (
-              <span className="text-[10px] font-bold text-purple-200 bg-purple-950/80 px-2 py-0.5 rounded-md backdrop-blur-xs border border-purple-400/30 shrink-0 flex items-center gap-1">
-                <Clock className="w-3 h-3 text-purple-300" />
-                <span>Submitted Late</span>
-              </span>
-            ) : (
-              <span className="text-[10px] font-bold text-emerald-200 bg-emerald-950/80 px-2 py-0.5 rounded-md backdrop-blur-xs border border-emerald-400/30 shrink-0">
-                Live Wishlist
-              </span>
-            )}
+            <span className="text-[10px] font-semibold text-emerald-100 bg-emerald-950/70 px-2 py-0.5 rounded-md backdrop-blur-xs border border-emerald-400/20 shrink-0">
+              Live Wishlist
+            </span>
           </div>
         </div>
 
@@ -84,6 +77,27 @@ export const GiftCard: React.FC<GiftCardProps> = ({
             <h3 className="font-bold text-stone-900 text-base line-clamp-2 leading-snug group-hover:text-[#991b1b] transition-colors">
               {item.giftName}
             </h3>
+
+            {/* Considerate Status Badges: EDITED / LATE */}
+            {(item.isEdited || item.isLate) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                {item.isEdited && (
+                  <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                    EDITED
+                  </span>
+                )}
+                {item.isLate && (
+                  <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80">
+                    LATE
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Subtitle / Group Context */}
+            <p className="text-[11px] text-stone-400 font-medium mt-1">
+              {participant.groupName} · Family wishlist
+            </p>
 
             {/* Quick Specifications preview */}
             {item.specifications && (

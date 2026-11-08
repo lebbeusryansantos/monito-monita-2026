@@ -22,6 +22,8 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
 
   if (!isOpen || !participant) return null;
 
+  const hasExistingWishlist = Boolean(participant.activeWishlist);
+
   const handleSelectOption = async (type: 'self' | 'behalf') => {
     setIsRecording(true);
     try {
@@ -64,13 +66,17 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
             {participant.groupName}
           </span>
           <h2 id="edit-dialog-title" className="text-xl sm:text-2xl font-black text-stone-900 leading-tight">
-            Edit {participant.name}&apos;s Wishlist?
+            Are you sure you are {participant.name}?
           </h2>
           <p className="text-xs text-stone-600 leading-relaxed pt-1">
-            Please confirm who is accessing this wishlist.
+            {hasExistingWishlist
+              ? 'Please confirm who is accessing this wishlist before making changes.'
+              : 'Please confirm who is submitting this wishlist.'}
           </p>
           <p className="text-xs font-semibold text-stone-800">
-            Are you {participant.name}, or are you editing on their behalf?
+            {hasExistingWishlist
+              ? `Are you ${participant.name}, or are you editing on their behalf?`
+              : `Are you ${participant.name}, or are you submitting on their behalf?`}
           </p>
         </div>
 
@@ -92,7 +98,7 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
                   I&apos;m {participant.name}
                 </span>
                 <span className="text-[11px] text-stone-500">
-                  I am editing my own wishlist
+                  {hasExistingWishlist ? 'I am editing my own wishlist' : 'I am submitting my own wishlist'}
                 </span>
               </div>
             </div>
@@ -105,7 +111,7 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
             )}
           </button>
 
-          {/* Option 2: I'm editing on [Participant Name]'s behalf */}
+          {/* Option 2: I'm editing for [Participant Name] / on behalf */}
           <button
             type="button"
             disabled={isRecording}
@@ -118,7 +124,9 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
               </div>
               <div>
                 <span className="text-xs sm:text-sm font-bold text-stone-900 block group-hover:text-amber-950">
-                  I&apos;m editing on {participant.name}&apos;s behalf
+                  {hasExistingWishlist
+                    ? `I'm editing for ${participant.name}`
+                    : `I'm submitting for ${participant.name}`}
                 </span>
                 <span className="text-[11px] text-stone-500">
                   Assisting family member or proxy

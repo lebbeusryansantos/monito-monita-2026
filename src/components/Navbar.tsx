@@ -9,6 +9,7 @@ interface NavbarProps {
   setActiveTab: (tab: 'catalog' | 'submit' | 'organizer') => void;
   currentParticipant: Participant | null;
   onLogout: () => void;
+  onOpenMyWishlist?: () => void;
   pendingCount: number;
   approvedCount: number;
 }
@@ -18,6 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   currentParticipant,
   onLogout,
+  onOpenMyWishlist,
   pendingCount,
   approvedCount,
 }) => {
@@ -89,17 +91,29 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
 
               <button
-                onClick={() => setActiveTab('submit')}
-                className={`flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer max-w-[160px] md:max-w-none ${
+                onClick={() => (onOpenMyWishlist ? onOpenMyWishlist() : setActiveTab('submit'))}
+                className={`flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer max-w-[220px] md:max-w-none ${
                   activeTab === 'submit'
                     ? 'bg-[#991b1b] text-white shadow-xs'
                     : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
                 }`}
               >
                 <UserCheck className="w-4 h-4 shrink-0" />
-                <span className="truncate">{currentParticipant ? currentParticipant.name : 'My Wishlist'}</span>
-                {currentParticipant?.activeWishlist && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Wishlist Active"></span>
+                <span className="truncate">
+                  {currentParticipant
+                    ? currentParticipant.activeWishlist
+                      ? 'Edit My Wish'
+                      : 'Submit Wish'
+                    : 'My Wishlist'}
+                </span>
+                {currentParticipant && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      activeTab === 'submit' ? 'bg-rose-900 text-rose-200' : 'bg-stone-200 text-stone-700'
+                    }`}
+                  >
+                    {currentParticipant.name.split(' ')[0]}
+                  </span>
                 )}
               </button>
 
@@ -191,7 +205,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('submit')}
+            onClick={() => (onOpenMyWishlist ? onOpenMyWishlist() : setActiveTab('submit'))}
             className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition-all cursor-pointer ${
               activeTab === 'submit'
                 ? 'text-[#991b1b] bg-rose-50/90 font-bold'
@@ -205,7 +219,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
             <span className="text-[11px] mt-1 font-semibold truncate max-w-[90px]">
-              {currentParticipant ? currentParticipant.name.split(' ')[0] : 'My Wishlist'}
+              {currentParticipant
+                ? currentParticipant.activeWishlist
+                  ? 'Edit Wish'
+                  : 'Submit Wish'
+                : 'My Wishlist'}
             </span>
           </button>
 

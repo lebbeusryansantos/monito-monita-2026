@@ -25,6 +25,8 @@ import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadli
 interface FamilyCatalogProps {
   participants: Participant[];
   groups: FamilyGroup[];
+  currentParticipant?: Participant | null;
+  onSwitchParticipant?: () => void;
   onOpenSubmitWishlist: (participant?: Participant, acknowledgment?: 'self' | 'behalf') => void;
   submissionSuccessNotification?: {
     participantName: string;
@@ -37,6 +39,8 @@ interface FamilyCatalogProps {
 export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   participants,
   groups,
+  currentParticipant,
+  onSwitchParticipant,
   onOpenSubmitWishlist,
   submissionSuccessNotification,
   onDismissNotification,
@@ -49,8 +53,8 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     item: WishlistItem;
   } | null>(null);
 
-  // Edit confirmation dialog state (Feature 3)
-  const [confirmingEditParticipant, setConfirmingEditParticipant] = useState<Participant | null>(null);
+  // Edit / Submit confirmation dialog state (Features 1 & 2)
+  const [confirmingParticipant, setConfirmingParticipant] = useState<Participant | null>(null);
 
   // Dynamic deadline & urgency tracking for unsubmitted progression (Feature 4 & 5)
   const [deadlineStatus, setDeadlineStatus] = useState<DeadlineRemaining>(() => getDeadlineRemaining());
@@ -75,13 +79,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     [participants]
   );
 
-  // Trigger edit confirmation dialog (Feature 2 & 3)
-  const handleTriggerEditConfirmation = (participant: Participant) => {
-    setConfirmingEditParticipant(participant);
+  // Trigger confirmation dialog for either submission or edit (Features 1, 2, & 6)
+  const handleTriggerConfirmation = (participant: Participant) => {
+    setConfirmingParticipant(participant);
   };
 
-  const handleConfirmEdit = (participant: Participant, acknowledgmentType: 'self' | 'behalf') => {
-    setConfirmingEditParticipant(null);
+  const handleConfirmAction = (participant: Participant, acknowledgmentType: 'self' | 'behalf') => {
+    setConfirmingParticipant(null);
     onOpenSubmitWishlist(participant, acknowledgmentType);
   };
 
@@ -187,6 +191,56 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         </div>
       )}
 
+      {/* Active Selected Participant Card (Preserved Identity Section) */}
+      {currentParticipant && (
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#e5ded3] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 animate-in fade-in">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0f4c3a] to-[#145a46] text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0">
+              {currentParticipant.name.charAt(0)}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-base text-stone-900">
+                  {currentParticipant.name}
+                </span>
+                <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.2 rounded-full border border-amber-300">
+                  {currentParticipant.groupName}
+                </span>
+              </div>
+              <p className="text-xs text-stone-500">
+                {currentParticipant.activeWishlist
+                  ? 'Wishlist is active. You can edit your gift requests anytime.'
+                  : 'No wishlist submitted yet. Share what you want for Christmas!'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => handleTriggerConfirmation(currentParticipant)}
+              className="px-4 py-2 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>
+                {currentParticipant.activeWishlist
+                  ? `Edit My Wish (${currentParticipant.name})`
+                  : `Submit Wish for ${currentParticipant.name}`}
+              </span>
+            </button>
+            {onSwitchParticipant && (
+              <button
+                type="button"
+                onClick={onSwitchParticipant}
+                className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold rounded-xl border border-stone-200 transition-colors cursor-pointer"
+              >
+                Switch Participant
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Festive Hero Greeting with Deadline Countdown */}
       <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0f4c3a] via-[#145a46] to-[#0a3528] text-white p-5 sm:p-8 shadow-xl border border-emerald-900/40 space-y-5">
         <div className="relative z-10 max-w-3xl space-y-2.5 sm:space-y-3">
@@ -253,11 +307,23 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 
           {/* Neutral Spruce Action Button (Contrast fix for Feature 4) */}
           <button
-            onClick={() => onOpenSubmitWishlist()}
+            onClick={() => {
+              if (currentParticipant) {
+                handleTriggerConfirmation(currentParticipant);
+              } else {
+                onOpenSubmitWishlist();
+              }
+            }}
             className="w-full sm:w-auto px-4 py-2.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
             <Gift className="w-4 h-4 text-amber-300" />
-            <span>Submit or Edit My Wishlist</span>
+            <span>
+              {currentParticipant
+                ? currentParticipant.activeWishlist
+                  ? `Edit My Wish (${currentParticipant.name})`
+                  : `Submit Wish for ${currentParticipant.name}`
+                : 'Submit or Edit My Wishlist'}
+            </span>
           </button>
         </div>
 
@@ -350,7 +416,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   participant={p}
                   item={p.activeWishlist}
                   onClick={() => setActiveModalData({ participant: p, item: p.activeWishlist! })}
-                  onEditWishlist={(target) => handleTriggerEditConfirmation(target)}
+                  onEditWishlist={(target) => handleTriggerConfirmation(target)}
                 />
               );
             }
@@ -392,9 +458,10 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   </p>
                 </div>
 
-                {/* Direct Action for this participant */}
+                {/* Direct Action for this participant (Features 1 & 2: opens confirmation modal) */}
                 <button
-                  onClick={() => onOpenSubmitWishlist(p)}
+                  type="button"
+                  onClick={() => handleTriggerConfirmation(p)}
                   className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center"
                 >
                   <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
@@ -443,18 +510,18 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           item={activeModalData.item}
           onEditWishlist={(participant) => {
             setActiveModalData(null);
-            handleTriggerEditConfirmation(participant);
+            handleTriggerConfirmation(participant);
           }}
         />
       )}
 
-      {/* Feature 3: Edit Confirmation Dialog */}
-      {confirmingEditParticipant && (
+      {/* Confirmation Dialog (Features 1, 2, & 6) */}
+      {confirmingParticipant && (
         <EditConfirmationModal
-          isOpen={!!confirmingEditParticipant}
-          participant={confirmingEditParticipant}
-          onClose={() => setConfirmingEditParticipant(null)}
-          onConfirm={handleConfirmEdit}
+          isOpen={!!confirmingParticipant}
+          participant={confirmingParticipant}
+          onClose={() => setConfirmingParticipant(null)}
+          onConfirm={handleConfirmAction}
         />
       )}
     </div>

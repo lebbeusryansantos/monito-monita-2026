@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { UserCheck } from 'lucide-react';
 import { Navbar } from './Navbar';
 import { FamilyCatalog } from './FamilyCatalog';
 import { PinLogin } from './PinLogin';
 import { WishlistForm } from './WishlistForm';
+import { EditConfirmationModal } from './EditConfirmationModal';
 import { OrganizerDashboard } from './OrganizerDashboard';
 import { Footer } from './Footer';
 import { Participant, WishlistItem, FamilyGroup } from '../types';
@@ -27,6 +29,10 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const [participants, setParticipants] = useState<Participant[]>(initialParticipants);
   const [groups] = useState<FamilyGroup[]>(initialGroups);
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
+  // Active editing session authorization (Features 1 & 2: cleared upon save while keeping participant visible)
+  const [isAuthorizedToEdit, setIsAuthorizedToEdit] = useState<boolean>(false);
+  // Confirmation dialog state across catalog and navbar entry points
+  const [confirmingParticipant, setConfirmingParticipant] = useState<Participant | null>(null);
 
   // Feature 1: Clear submission success feedback displayed in catalog after automatic logout
   const [submissionSuccessNotification, setSubmissionSuccessNotification] = useState<{
@@ -50,10 +56,6 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         const found = participants.find((p) => p.id === savedId);
         if (found) {
           setCurrentParticipant(found);
-          if (searchParam) {
-            setActiveTab('submit');
-            window.scrollTo({ top: 0, behavior: 'instant' });
-          }
         }
       }
     } catch {
@@ -66,47 +68,58 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
-  // Handle participant login from selection screen ("Choose Your Name")
+  // Handle participant selection from screen ("Choose Your Name")
   const handleLoginSuccess = (p: Participant) => {
     // Find freshest participant instance from state
     const fresh = participants.find((item) => item.id === p.id) || p;
     setCurrentParticipant(fresh);
-    try {
-      sessionStorage.setItem('mm_selected_participant_id', fresh.id);
-      const url = new URL(window.location.href);
-      url.searchParams.set('participant', fresh.id);
-      window.history.replaceState({}, '', url.toString());
-    } catch {
-      // Safe fallback
-    }
-    setActiveTab('submit');
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    // Open confirmation dialog before authorizing editing
+    setConfirmingParticipant(fresh);
   };
 
   // Direct submission flow: bypasses "Choose Your Name" when clicking "Are you X? Submit here ->"
-  // or when clicking "Are you X? Edit your wishlist here" (Feature 2 & 3)
+  // or when clicking "Are you X? Edit your wishlist here" (Features 1, 2, & 6)
   const handleOpenSubmitWishlist = (p?: Participant, acknowledgment?: 'self' | 'behalf') => {
     if (p) {
       const fresh = participants.find((item) => item.id === p.id) || p;
-      setCurrentParticipant(fresh);
       if (acknowledgment) {
+        setCurrentParticipant(fresh);
         setActiveAcknowledgment((prev) => ({ ...prev, [fresh.id]: acknowledgment }));
+        setIsAuthorizedToEdit(true);
+        try {
+          sessionStorage.setItem('mm_selected_participant_id', fresh.id);
+          const url = new URL(window.location.href);
+          url.searchParams.set('participant', fresh.id);
+          window.history.replaceState({}, '', url.toString());
+        } catch {
+          // Safe fallback
+        }
+        setActiveTab('submit');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } else {
+        setConfirmingParticipant(fresh);
       }
-      try {
-        sessionStorage.setItem('mm_selected_participant_id', fresh.id);
-        const url = new URL(window.location.href);
-        url.searchParams.set('participant', fresh.id);
-        window.history.replaceState({}, '', url.toString());
-      } catch {
-        // Safe fallback
+    } else if (currentParticipant) {
+      if (isAuthorizedToEdit) {
+        setActiveTab('submit');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } else {
+        setConfirmingParticipant(currentParticipant);
       }
+    } else {
+      setActiveTab('submit');
+      window.scrollTo({ top: 0, behavior: 'instant' });
     }
-    setActiveTab('submit');
-    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const handleLogout = () => {
+  const handleConfirmParticipantDialog = (p: Participant, acknowledgmentType: 'self' | 'behalf') => {
+    setConfirmingParticipant(null);
+    handleOpenSubmitWishlist(p, acknowledgmentType);
+  };
+
+  const handleSwitchParticipant = () => {
     setCurrentParticipant(null);
+    setIsAuthorizedToEdit(false);
     try {
       sessionStorage.removeItem('mm_selected_participant_id');
       const url = new URL(window.location.href);
@@ -117,8 +130,9 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     }
   };
 
-  // Feature 1: Automatic Logout After Successful Submission
-  // Validates and confirms save, logs out participant, displays clear success notification,
+  // Feature 1 & 2: Automatic Logout After Successful Submission
+  // Validates and confirms save, logs out active editing session,
+  // preserves participant identity card, displays clear success notification,
   // and returns participant cleanly to the public catalog.
   const handleSubmissionSuccess = (item: WishlistItem, isOverwrite: boolean) => {
     // 1. Update in-memory roster with saved wishlist item
@@ -128,8 +142,13 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     const matched = participants.find((p) => p.id === item.participantId);
     const participantName = matched?.name || currentParticipant?.name || 'Participant';
 
-    // 3. Automatically sign out the participant
-    handleLogout();
+    // 3. Clear active editing authorization session & temporary acknowledgment (keep participant selection visible)
+    setIsAuthorizedToEdit(false);
+    setActiveAcknowledgment((prev) => {
+      const copy = { ...prev };
+      delete copy[item.participantId];
+      return copy;
+    });
 
     // 4. Set prominent success notification banner for the catalog
     setSubmissionSuccessNotification({
@@ -279,7 +298,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         currentParticipant={currentParticipant}
-        onLogout={handleLogout}
+        onLogout={handleSwitchParticipant}
+        onOpenMyWishlist={() => handleOpenSubmitWishlist()}
         pendingCount={0}
         approvedCount={sharedCount}
       />
@@ -290,6 +310,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           <FamilyCatalog
             participants={participants}
             groups={groups}
+            currentParticipant={currentParticipant}
+            onSwitchParticipant={handleSwitchParticipant}
             onOpenSubmitWishlist={handleOpenSubmitWishlist}
             submissionSuccessNotification={submissionSuccessNotification}
             onDismissNotification={() => setSubmissionSuccessNotification(null)}
@@ -304,16 +326,56 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 groups={groups}
                 onLoginSuccess={handleLoginSuccess}
               />
-            ) : (
+            ) : isAuthorizedToEdit ? (
               <WishlistForm
                 key={currentParticipant.id}
                 participant={currentParticipant}
                 onSaveWishlist={handleSaveWishlist}
                 onBackToCatalog={() => setActiveTab('catalog')}
-                onLogout={handleLogout}
+                onLogout={handleSwitchParticipant}
                 onSubmissionSuccess={handleSubmissionSuccess}
                 initialEditorAcknowledgment={activeAcknowledgment[currentParticipant.id]}
               />
+            ) : (
+              <div className="max-w-md mx-auto bg-white rounded-2xl p-6 border border-[#e5ded3] shadow-xs text-center space-y-4 my-8">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-900 flex items-center justify-center mx-auto">
+                  <UserCheck className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300">
+                    {currentParticipant.groupName}
+                  </span>
+                  <h2 className="text-xl font-black text-stone-900 mt-2">
+                    {currentParticipant.name}&apos;s Wishlist
+                  </h2>
+                  <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+                    You are viewing as {currentParticipant.name}. Please confirm who is submitting or editing before accessing the form.
+                  </p>
+                </div>
+                <div className="space-y-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingParticipant(currentParticipant)}
+                    className="w-full py-2.5 px-4 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer"
+                  >
+                    Confirm &amp; Proceed to Wishlist Form &rarr;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSwitchParticipant}
+                    className="w-full py-2 px-4 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold rounded-xl border border-stone-200 transition-colors cursor-pointer"
+                  >
+                    Switch Participant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('catalog')}
+                    className="w-full py-1.5 text-xs text-stone-400 hover:text-stone-600 transition-colors cursor-pointer"
+                  >
+                    Back to Catalog
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -329,6 +391,16 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           />
         )}
       </main>
+
+      {/* Identity Confirmation Modal across all entry points (Features 1, 2, & 6) */}
+      {confirmingParticipant && (
+        <EditConfirmationModal
+          isOpen={!!confirmingParticipant}
+          participant={confirmingParticipant}
+          onClose={() => setConfirmingParticipant(null)}
+          onConfirm={handleConfirmParticipantDialog}
+        />
+      )}
 
       {/* Footer */}
       <Footer />

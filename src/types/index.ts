@@ -35,8 +35,11 @@ export interface WishlistItem {
   imageUrl?: string;
   status: WishlistStatus;
   submittedAt: string;
+  updatedAt?: string;
   rejectionReason?: string;
   isLate?: boolean;
+  isEdited?: boolean;
+  isLateEdit?: boolean;
   editorAcknowledgment?: 'self' | 'behalf';
   editorAcknowledgedAt?: string;
   // Version continuity: previously approved snapshot while an edit is pending

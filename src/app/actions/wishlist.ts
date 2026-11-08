@@ -530,7 +530,7 @@ export async function submitWishlistAction(
         .from('wishlists')
         .insert(recordToInsert)
         .select(
-          'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at'
+          'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at'
         )
         .maybeSingle();
 
@@ -607,7 +607,10 @@ export async function submitWishlistAction(
           notes: insertedRecord.notes || undefined,
           status: 'approved',
           submittedAt: insertedRecord.submitted_at,
+          updatedAt: insertedRecord.updated_at || insertedRecord.submitted_at,
           isLate: isSubmissionLate(insertedRecord.submitted_at),
+          isEdited: false,
+          isLateEdit: false,
           editorAcknowledgment: input.editorAcknowledgment || ack?.type,
           editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
         },
@@ -647,7 +650,7 @@ export async function submitWishlistAction(
       .eq('participant_id', sanitized.participantId)
       .eq('id', input.expectedWishlistId)
       .select(
-        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at'
+        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at'
       )
       .maybeSingle();
 
@@ -725,7 +728,10 @@ export async function submitWishlistAction(
         notes: updatedRecord.notes || undefined,
         status: 'approved',
         submittedAt: updatedRecord.submitted_at,
+        updatedAt: updatedRecord.updated_at || now,
         isLate: isSubmissionLate(updatedRecord.submitted_at),
+        isEdited: true,
+        isLateEdit: isSubmissionLate(updatedRecord.updated_at || now),
         editorAcknowledgment: input.editorAcknowledgment || ack?.type,
         editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
       },

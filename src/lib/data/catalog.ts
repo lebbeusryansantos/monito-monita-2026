@@ -48,6 +48,7 @@ export interface DatabaseCatalogViewRow {
   image_url: string | null;
   notes: string | null;
   submitted_at: string;
+  updated_at?: string | null;
 }
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -103,6 +104,22 @@ export function mapDatabaseToUI(
     const excess =
       typeof row.excess === 'number' ? row.excess : parseFloat(row.excess || '0');
 
+    const submittedAt = row.submitted_at;
+    const updatedAt = row.updated_at || undefined;
+    const isLate = isSubmissionLate(submittedAt);
+
+    // Critical Requirement: A wishlist is only EDITED if it was successfully updated in the database
+    // after its initial submission. Opening the form, confirming identity/acknowledgment, or canceling
+    // does not touch the wishlists table and must NEVER mark a wishlist as EDITED.
+    // - Initial submissions have submitted_at == updated_at.
+    // - Successful updates set updated_at to the modification time while preserving original submitted_at.
+    const isEdited = Boolean(
+      updatedAt &&
+      submittedAt &&
+      (new Date(updatedAt).getTime() - new Date(submittedAt).getTime()) > 1000
+    );
+    const isLateEdit = Boolean(isEdited && updatedAt && isSubmissionLate(updatedAt));
+
     const item: WishlistItem = {
       id: row.wishlist_id,
       participantId: row.participant_id,
@@ -117,8 +134,11 @@ export function mapDatabaseToUI(
       imageUrl: row.image_url || undefined,
       notes: row.notes || undefined,
       status: 'approved',
-      submittedAt: row.submitted_at,
-      isLate: isSubmissionLate(row.submitted_at),
+      submittedAt,
+      updatedAt,
+      isLate,
+      isEdited,
+      isLateEdit,
     };
     wishlistByParticipant.set(row.participant_id, item);
   });
@@ -193,10 +213,30 @@ export async function getPublicCatalogData(): Promise<CatalogDataResult> {
       throw new Error(`Failed to query public_catalog_view: ${catalogError.message}`);
     }
 
+    // Query wishlists timestamps (granted to anon) to enrich catalog items with updated_at
+    let enrichedCatalogData: DatabaseCatalogViewRow[] = (catalogData || []) as DatabaseCatalogViewRow[];
+    try {
+      const { data: wishlistsMeta } = await publicClient
+        .from('wishlists')
+        .select('id, participant_id, updated_at');
+      if (wishlistsMeta && wishlistsMeta.length > 0) {
+        const metaByParticipant = new Map(wishlistsMeta.map((w) => [w.participant_id, w]));
+        enrichedCatalogData = enrichedCatalogData.map((row) => {
+          const meta = metaByParticipant.get(row.participant_id);
+          return {
+            ...row,
+            updated_at: meta?.updated_at || row.updated_at,
+          };
+        });
+      }
+    } catch {
+      // Non-blocking fallback: catalog mapping continues even if extra metadata query fails
+    }
+
     const { groups, participants } = mapDatabaseToUI(
       (groupsData || []) as DatabaseFamilyGroupRow[],
       (participantsData || []) as DatabaseParticipantRow[],
-      (catalogData || []) as DatabaseCatalogViewRow[]
+      enrichedCatalogData
     );
 
     return {

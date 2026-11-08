@@ -92,11 +92,30 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
               </div>
             )}
 
-          {/* Gift Title */}
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-stone-900 leading-snug">
-              {item.giftName}
-            </h3>
+          {/* Gift Title & Status */}
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-bold text-stone-900 leading-snug">
+                {item.giftName}
+              </h3>
+              {(item.isEdited || item.isLate) && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {item.isEdited && (
+                    <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                      EDITED
+                    </span>
+                  )}
+                  {item.isLate && (
+                    <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80">
+                      LATE
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-stone-400 font-medium">
+              {participant.groupName} · Family wishlist
+            </p>
             {item.specifications && (
               <p className="text-xs sm:text-sm text-stone-600 mt-1.5 bg-stone-50 p-2.5 rounded-lg border border-stone-200 leading-relaxed">
                 <strong className="text-stone-800">Specs / Variation: </strong>
@@ -182,6 +201,44 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                   </p>
                 </div>
               )}
+
+              {/* Submission Timing & Audit Info */}
+              <div className="pt-2 border-t border-stone-200/80 text-[11px] text-stone-500 space-y-1">
+                <div>
+                  <span>Submitted: </span>
+                  <span className="font-medium text-stone-700">
+                    {new Date(item.submittedAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  {item.isLate ? (
+                    <span className="text-amber-700 font-semibold ml-1.5">(Submitted after deadline)</span>
+                  ) : (
+                    <span className="text-emerald-700 font-semibold ml-1.5">(On-time submission)</span>
+                  )}
+                </div>
+                {item.isEdited && item.updatedAt && (
+                  <div>
+                    <span>Last edited: </span>
+                    <span className="font-medium text-stone-700">
+                      {new Date(item.updatedAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    {item.isLateEdit && (
+                      <span className="text-amber-700 font-semibold ml-1.5">(Edited after deadline)</span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
