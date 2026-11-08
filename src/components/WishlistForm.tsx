@@ -20,6 +20,7 @@ import {
   Image as ImageIcon,
   Trash2,
   RefreshCw,
+  BookOpen,
 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 import {
@@ -648,7 +649,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
     // 7. Agreement Checkbox
     if (!agreedToRules) {
-      errors.agreement = 'Please read and agree to the family gift exchange rules before submitting.';
+      errors.agreement = 'Please read and agree to the Monito Monita 2026 Rulebook before submitting.';
     }
 
     setValidationErrors(errors);
@@ -1589,7 +1590,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             )}
           </div>
 
-          <div className="pt-2 border-t border-[#E7E0D5]">
+          <div className="pt-2 border-t border-[#E7E0D5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <label
               className={`flex items-start sm:items-center gap-2.5 select-none ${
                 !isFormCompleteAndValid ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
@@ -1619,16 +1620,28 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   !isFormCompleteAndValid ? 'text-stone-400' : 'text-stone-800'
                 }`}
               >
-                I have read and agree to the family gift exchange rules.
+                I have read and agree to the Monito Monita 2026 Rulebook.
               </span>
             </label>
-            {validationErrors.agreement && (
-              <span id="rulesAgreement-error" className="text-xs text-rose-600 block mt-1.5 font-medium flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                {validationErrors.agreement}
-              </span>
-            )}
+
+            <a
+              href="/rules"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f4c3a] hover:text-emerald-800 underline underline-offset-4 hover:bg-emerald-50 px-2.5 py-1 rounded-lg transition-colors shrink-0 self-start sm:self-auto"
+              title="Open the Monito Monita 2026 Rulebook in a new tab"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#0f4c3a]" />
+              <span>Read the Rulebook</span>
+              <ExternalLink className="w-3 h-3 text-stone-400" />
+            </a>
           </div>
+          {validationErrors.agreement && (
+            <span id="rulesAgreement-error" className="text-xs text-rose-600 block mt-1.5 font-medium flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              {validationErrors.agreement}
+            </span>
+          )}
         </div>
 
         {/* Action Buttons: Reset, Back to Top, and Submit */}

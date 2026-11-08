@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Gift, ShieldCheck, UserCheck, Sparkles, LogOut } from 'lucide-react';
+import Link from 'next/link';
+import { Gift, ShieldCheck, UserCheck, Sparkles, LogOut, BookOpen } from 'lucide-react';
 import { Participant } from '../types';
 
 interface NavbarProps {
@@ -117,6 +118,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
 
+              <Link
+                href="/rules"
+                className="flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+              >
+                <BookOpen className="w-4 h-4 text-amber-600" />
+                <span>Rulebook</span>
+              </Link>
+
               <button
                 onClick={() => setActiveTab('organizer')}
                 className={`flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
@@ -186,10 +195,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         aria-label="Mobile Navigation"
         className="sm:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#e5ded3] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] px-2 py-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           <button
             onClick={() => setActiveTab('catalog')}
-            className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer ${
               activeTab === 'catalog'
                 ? 'text-[#0f4c3a] bg-emerald-50/90 font-bold'
                 : 'text-stone-500 hover:text-stone-900 font-medium'
@@ -206,7 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={() => (onOpenMyWishlist ? onOpenMyWishlist() : setActiveTab('submit'))}
-            className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer ${
               activeTab === 'submit'
                 ? 'text-[#991b1b] bg-rose-50/90 font-bold'
                 : 'text-stone-500 hover:text-stone-900 font-medium'
@@ -218,7 +227,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="absolute -top-0.5 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
               )}
             </div>
-            <span className="text-[11px] mt-1 font-semibold truncate max-w-[90px]">
+            <span className="text-[11px] mt-1 font-semibold truncate max-w-[80px]">
               {currentParticipant
                 ? currentParticipant.activeWishlist
                   ? 'Edit Wish'
@@ -227,9 +236,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </button>
 
+          <Link
+            href="/rules"
+            className="flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer text-stone-500 hover:text-stone-900 font-medium"
+          >
+            <BookOpen className="w-5 h-5 text-amber-600" />
+            <span className="text-[11px] mt-1 font-semibold">Rulebook</span>
+          </Link>
+
           <button
             onClick={() => setActiveTab('organizer')}
-            className={`flex flex-col items-center justify-center py-1.5 px-2 rounded-xl transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all cursor-pointer ${
               activeTab === 'organizer'
                 ? 'text-stone-950 bg-stone-100 font-bold'
                 : 'text-stone-500 hover:text-stone-900 font-medium'
