@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Footer } from '../../components/Footer';
+import { BackToTopButton } from '../../components/BackToTopButton';
 
 export const metadata: Metadata = {
   title: 'Monito Monita 2026 Rulebook | Official Rules & Guidelines',
@@ -646,6 +647,9 @@ export default function RulesPage() {
           </div>
         </section>
 
+        {/* Back to Top Section Button */}
+        <BackToTopButton variant="section" className="!pt-2 !pb-2" />
+
         {/* Bottom Navigation Buttons */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2 pb-6">
           <Link
@@ -664,6 +668,9 @@ export default function RulesPage() {
           </Link>
         </div>
       </main>
+
+      {/* Floating Back to Top Button */}
+      <BackToTopButton variant="floating" />
 
       {/* Reusable Footer */}
       <Footer />
