@@ -8,6 +8,10 @@ import { ExportReportData, ExportParticipantRow } from './exportData';
 const PDF_FONT_FAMILY = 'Geist';
 const PDF_FONT_FILE = 'Geist-Regular.ttf';
 
+// Strictly black-and-white ink palette for monochrome printing
+const BLACK: [number, number, number] = [0, 0, 0];
+const WHITE: [number, number, number] = [255, 255, 255];
+
 let cachedFontBase64: string | null = null;
 
 /**
@@ -39,61 +43,65 @@ function formatCurrency(val: number | null | undefined): string {
 }
 
 /**
- * Generates an official, print-friendly PDF wishlist report.
- * Landscape A4 orientation, embedded Unicode font for reliable ₱ rendering,
- * EDITED & LATE indicators, individual PHT submission timestamps, and deadline footnote.
+ * Generates a strictly black-and-white, printer-friendly PDF wishlist report.
+ * - Short Bond / US Letter (8.5 × 11 in, landscape: 279.4mm × 215.9mm) with printer-safe margins.
+ * - Pure black text and crisp horizontal/grid dividers on white background (zero colored/gray fills).
+ * - Compact layout optimized for paper conservation while preserving readable font sizes.
+ * - Embedded Unicode font for reliable ₱ (U+20B1) rendering, explicit ORIGINAL / EDITED / LATE labels,
+ *   individual PHT submission & participant-edit timestamps, and official deadline footnote.
  */
 export async function generateOfficialWishlistPdf(data: ExportReportData): Promise<Buffer> {
-  // A4 Landscape: 297mm width, 210mm height
+  // Short Bond / US Letter Landscape: 11 × 8.5 inches (279.4mm × 215.9mm)
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: 'a4',
+    format: 'letter',
   });
 
   // Register Unicode TrueType font for reliable ₱ (U+20B1) & ñ (U+00F1) rendering
   registerUnicodeFont(doc);
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
+  const pageWidth = doc.internal.pageSize.getWidth(); // 279.4mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 215.9mm
+  const sideMargin = 10.7; // Printer-safe margin (~0.42 in); usable table width = 258.0mm
 
-  // Document Title & Header Banner
-  doc.setFillColor(15, 76, 58); // Dark spruce green #0f4c3a
-  doc.rect(0, 0, pageWidth, 24, 'F');
+  // Compact Black-and-White Page 1 Title Header (white background, black text & crisp rule)
+  doc.setTextColor(...BLACK);
+  doc.setDrawColor(...BLACK);
 
-  // Title Text
   doc.setFont(PDF_FONT_FAMILY, 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(255, 255, 255);
-  doc.text('MONITO MONITA 2026 — OFFICIAL WISHLIST REPORT', 14, 9);
+  doc.setFontSize(11.5);
+  doc.text('MONITO MONITA 2026 — OFFICIAL WISHLIST REPORT', sideMargin, 10.5);
 
-  doc.setFontSize(8);
   doc.setFont(PDF_FONT_FAMILY, 'normal');
-  doc.setTextColor(250, 204, 21); // Amber / Gold #facc15
-  doc.text('FOR HEAD ORGANIZER & SECRETARY USE ONLY • STRICTLY CONFIDENTIAL', 14, 15);
+  doc.setFontSize(7.2);
+  const headerRightText = `Generated: ${data.generatedAtFormatted}  |  Budget Cap: ₱500.00/member`;
+  doc.text(headerRightText, pageWidth - sideMargin - doc.getTextWidth(headerRightText), 10.5);
 
-  doc.setTextColor(220, 235, 230);
+  // Subtle subtitle line
+  doc.setFontSize(7);
   doc.text(
-    `Generated: ${data.generatedAtFormatted}  |  Subsidized Budget: ₱500.00 per participant`,
-    14,
-    20
+    'FOR HEAD ORGANIZER & SECRETARY USE ONLY  •  CONFIDENTIAL  •  Official Deadline: Dec 20, 2026 at 11:59:59 PM PHT',
+    sideMargin,
+    14.5
   );
 
-  // Summary Metrics Bar
-  doc.setFillColor(245, 243, 238);
-  doc.rect(10, 27, pageWidth - 20, 9, 'F');
-  doc.setDrawColor(220, 215, 205);
-  doc.rect(10, 27, pageWidth - 20, 9, 'S');
+  // Solid black divider rule beneath header
+  doc.setLineWidth(0.55);
+  doc.line(sideMargin, 16.2, pageWidth - sideMargin, 16.2);
 
-  doc.setFontSize(7.2);
-  doc.setFont(PDF_FONT_FAMILY, 'bold');
-  doc.setTextColor(30, 41, 59);
+  // Compact Single-Line Summary Strip (white background, crisp black top/bottom border)
   const lateCount = data.participants.filter((p) => p.isLate).length;
   const editedCount = data.participants.filter((p) => p.isEdited).length;
-  const lateNote = lateCount > 0 ? `  •  Late: ${lateCount}` : '';
-  const editedNote = editedCount > 0 ? `  •  Edited: ${editedCount}` : '';
-  const summaryText = `Roster: ${data.totals.totalParticipants} Members  •  Submitted: ${data.totals.totalSubmitted}  •  Awaiting: ${data.totals.totalMissing}${lateNote}${editedNote}  •  Rate: ${(data.totals.submissionRate * 100).toFixed(1)}%  •  Total Cost: ₱${data.totals.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}  •  Excess Shouldered: ₱${data.totals.totalExcess.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-  doc.text(summaryText, 14, 33);
+  const summaryText =
+    `Roster: ${data.totals.totalParticipants}  |  Submitted: ${data.totals.totalSubmitted}  |  Awaiting: ${data.totals.totalMissing}  |  Late: ${lateCount}  |  Edited: ${editedCount}  |  Rate: ${(data.totals.submissionRate * 100).toFixed(1)}%  |  Total Cost: ${formatCurrency(data.totals.totalCost)}  |  Subsidized: ${formatCurrency(data.totals.totalSubsidy)}  |  Excess: ${formatCurrency(data.totals.totalExcess)}`;
+
+  doc.setFont(PDF_FONT_FAMILY, 'bold');
+  doc.setFontSize(7);
+  doc.text(summaryText, sideMargin, 20.5);
+
+  doc.setLineWidth(0.3);
+  doc.line(sideMargin, 22.3, pageWidth - sideMargin, 22.3);
 
   // Group participants by family group
   const groupedParticipants = new Map<string, ExportParticipantRow[]>();
@@ -108,26 +116,32 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     }
   });
 
-  // Build table rows with group banner headers (12 columns total)
+  // Build table rows with crisp black-and-white family group headers (12 columns total)
   const tableBody: RowInput[] = [];
+  const groupHeaderRowIndices = new Set<number>();
 
   data.groups.forEach((g) => {
     const members = groupedParticipants.get(g.code) || [];
     if (members.length === 0) return;
 
-    // Group Header Banner Row (spans all 12 columns)
+    const groupRowIndex = tableBody.length;
+    groupHeaderRowIndices.add(groupRowIndex);
+
+    // Group Heading Row (pure white fill, bold black text, strong top/bottom black dividers drawn in didDrawCell)
     tableBody.push([
       {
-        content: `${g.code}: ${g.name.toUpperCase()} (${members.length} Participants — ${g.submittedWishlists} Submitted, ${g.missingWishlists} Missing)`,
+        content: `${g.code}: ${g.name.toUpperCase()}  —  ${members.length} Members (${g.submittedWishlists} Submitted, ${g.missingWishlists} Awaiting)`,
         colSpan: 12,
         styles: {
           font: PDF_FONT_FAMILY,
-          fillColor: [254, 240, 138], // Bright yellow/amber banner #fef08a
-          textColor: [113, 63, 18], // Dark brown/amber text
+          fillColor: WHITE,
+          textColor: BLACK,
           fontStyle: 'bold',
           halign: 'left',
-          fontSize: 8,
-          cellPadding: 2,
+          fontSize: 7.6,
+          cellPadding: { top: 2.0, bottom: 1.6, left: 1.8, right: 1.8 },
+          lineColor: BLACK,
+          lineWidth: 0.25,
         },
       },
     ]);
@@ -135,22 +149,25 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     members.forEach((p) => {
       const isSubmitted = p.wishlistStatus === 'Submitted';
 
-      // Build clear status tags without losing LATE when also EDITED
+      // Clear text-only status labels (monochrome friendly):
+      // - Distinguishes ORIGINAL vs EDITED
+      // - Shows LATE for late submissions
+      // - Shows both [LATE] [EDITED] simultaneously when a late submission is also participant-edited
       let giftCellText: string;
       if (isSubmitted) {
         const statusTags: string[] = [];
         if (p.isLate) statusTags.push('[LATE]');
-        if (p.isEdited) statusTags.push('[EDITED]');
+        statusTags.push(p.isEdited ? '[EDITED]' : '[ORIGINAL]');
         const baseName = p.isSurprise ? `${p.giftName} (Surprise)` : p.giftName;
-        giftCellText = statusTags.length > 0 ? `${baseName} ${statusTags.join(' ')}` : baseName;
+        giftCellText = `${baseName} ${statusTags.join(' ')}`;
       } else {
         giftCellText =
           p.submissionTiming === 'Overdue'
-            ? '— [Overdue — Not Submitted]'
-            : '— [Wishlist Not Submitted]';
+            ? '— [OVERDUE — NOT SUBMITTED]'
+            : '— [NOT SUBMITTED]';
       }
 
-      // Specifications & Procurement combined cleanly
+      // Specifications & Procurement combined compactly
       let specsText = '—';
       if (isSubmitted) {
         const parts: string[] = [];
@@ -160,12 +177,13 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
         specsText = parts.length > 0 ? parts.join('\n') : '—';
       }
 
-      // Individual Submission Timestamp (PHT), with distinct Last Edited line if edited by participant
+      // Individual Submission Timestamp (PHT), with distinct participant-edit line if edited
       let timingCellText = '—';
       if (isSubmitted) {
-        const submittedLine = p.submittedAtFormatted && p.submittedAtFormatted !== '—'
-          ? p.submittedAtFormatted
-          : '—';
+        const submittedLine =
+          p.submittedAtFormatted && p.submittedAtFormatted !== '—'
+            ? p.submittedAtFormatted
+            : '—';
         if (p.isEdited && p.editedAtFormatted && p.editedAtFormatted !== '—') {
           timingCellText = `${submittedLine}\nEdited: ${p.editedAtFormatted}`;
         } else {
@@ -199,20 +217,27 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     });
   });
 
-  // Table Column Configuration (Total width = 277mm; 10mm left/right margins on 297mm A4 landscape)
+  // Table Column Configuration (Total width = 258.0mm; 10.7mm left/right margins on 279.4mm US Letter landscape)
   autoTable(doc, {
-    startY: 38,
-    margin: { left: 10, right: 10, top: 24, bottom: 18 },
+    startY: 24.2,
+    margin: { left: sideMargin, right: sideMargin, top: 13.5, bottom: 14 },
     showHead: 'everyPage',
+    rowPageBreak: 'avoid',
     theme: 'grid',
+    tableLineColor: BLACK,
+    tableLineWidth: 0.25,
     styles: {
       font: PDF_FONT_FAMILY,
+      fillColor: WHITE,
+      textColor: BLACK,
+      lineColor: BLACK,
+      lineWidth: 0.2,
     },
     head: [
       [
         'No.',
         'Name',
-        'Desired Gift',
+        'Desired Gift & Status',
         'Unit Price',
         'Qty',
         'Total Cost',
@@ -226,90 +251,127 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
     ],
     headStyles: {
       font: PDF_FONT_FAMILY,
-      fillColor: [15, 76, 58], // Dark spruce green #0f4c3a
-      textColor: [255, 255, 255],
+      fillColor: WHITE,
+      textColor: BLACK,
       fontStyle: 'bold',
       fontSize: 7,
       halign: 'center',
       valign: 'middle',
-      cellPadding: 1.8,
+      cellPadding: { top: 1.6, bottom: 1.6, left: 1.4, right: 1.4 },
+      lineColor: BLACK,
+      lineWidth: 0.25,
     },
     body: tableBody,
     bodyStyles: {
       font: PDF_FONT_FAMILY,
-      fontSize: 6.5,
-      textColor: [30, 41, 59],
-      cellPadding: 1.8,
+      fillColor: WHITE,
+      textColor: BLACK,
+      fontSize: 6.8,
+      cellPadding: { top: 1.2, bottom: 1.2, left: 1.4, right: 1.4 },
       valign: 'middle',
-      lineColor: [226, 232, 240],
+      lineColor: BLACK,
       lineWidth: 0.2,
     },
     alternateRowStyles: {
-      fillColor: [248, 250, 252], // Subtle alternating rows
+      fillColor: WHITE,
     },
     columnStyles: {
       0: { cellWidth: 7, halign: 'center' }, // No.
-      1: { cellWidth: 22, fontStyle: 'bold' }, // Name
-      2: { cellWidth: 40 }, // Desired Gift (+ [LATE] / [EDITED])
-      3: { cellWidth: 17, halign: 'right' }, // Unit Price
-      4: { cellWidth: 8, halign: 'center' }, // Qty
-      5: { cellWidth: 17, halign: 'right', fontStyle: 'bold' }, // Total Cost
-      6: { cellWidth: 17, halign: 'right' }, // Excess
-      7: { cellWidth: 42 }, // Specs & Procurement
-      8: { cellWidth: 34 }, // Notes for Buyer
-      9: { cellWidth: 33 }, // Submitted (PHT) (+ Edited time if edited)
-      10: { cellWidth: 20, halign: 'center' }, // Granted on Day
-      11: { cellWidth: 20 }, // Picked By
+      1: { cellWidth: 21, fontStyle: 'bold' }, // Name
+      2: { cellWidth: 40 }, // Desired Gift & Status ([LATE] / [EDITED] / [ORIGINAL])
+      3: { cellWidth: 16, halign: 'right' }, // Unit Price
+      4: { cellWidth: 7, halign: 'center' }, // Qty
+      5: { cellWidth: 16, halign: 'right', fontStyle: 'bold' }, // Total Cost
+      6: { cellWidth: 16, halign: 'right' }, // Excess
+      7: { cellWidth: 40 }, // Specs & Procurement
+      8: { cellWidth: 32 }, // Notes for Buyer
+      9: { cellWidth: 31 }, // Submitted (PHT) (+ Edited time if edited)
+      10: { cellWidth: 15, halign: 'center' }, // Granted?
+      11: { cellWidth: 17 }, // Picked By
+    },
+    didDrawCell: (hookData) => {
+      // Emphasize bottom border of column headers for crisp print separation
+      if (hookData.section === 'head') {
+        doc.setDrawColor(...BLACK);
+        doc.setLineWidth(0.5);
+        doc.line(
+          hookData.cell.x,
+          hookData.cell.y + hookData.cell.height,
+          hookData.cell.x + hookData.cell.width,
+          hookData.cell.y + hookData.cell.height
+        );
+      }
+
+      // Emphasize strong black top & bottom horizontal divider lines on family group headings
+      if (hookData.section === 'body' && groupHeaderRowIndices.has(hookData.row.index)) {
+        doc.setDrawColor(...BLACK);
+        doc.setLineWidth(0.6);
+        doc.line(
+          hookData.cell.x,
+          hookData.cell.y,
+          hookData.cell.x + hookData.cell.width,
+          hookData.cell.y
+        );
+        doc.setLineWidth(0.45);
+        doc.line(
+          hookData.cell.x,
+          hookData.cell.y + hookData.cell.height,
+          hookData.cell.x + hookData.cell.width,
+          hookData.cell.y + hookData.cell.height
+        );
+      }
     },
     didDrawPage: () => {
-      // Top header banner on pages 2+
+      // Compact monochrome running header on pages 2+ (white background, black text, crisp rule)
       const currentPage = doc.getCurrentPageInfo().pageNumber;
       if (currentPage > 1) {
-        doc.setFillColor(15, 76, 58);
-        doc.rect(0, 0, pageWidth, 12, 'F');
+        doc.setTextColor(...BLACK);
+        doc.setDrawColor(...BLACK);
         doc.setFont(PDF_FONT_FAMILY, 'bold');
-        doc.setFontSize(8.5);
-        doc.setTextColor(255, 255, 255);
-        doc.text('MONITO MONITA 2026 — OFFICIAL WISHLIST REPORT (ORGANIZER USE)', 14, 8);
+        doc.setFontSize(8);
+        doc.text('MONITO MONITA 2026 — OFFICIAL WISHLIST REPORT (ORGANIZER USE)', sideMargin, 8.8);
+
         doc.setFont(PDF_FONT_FAMILY, 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(250, 204, 21);
+        doc.setFontSize(7);
         const genText = `Generated: ${data.generatedAtFormatted}`;
-        doc.text(genText, pageWidth - 10 - doc.getTextWidth(genText), 8);
+        doc.text(genText, pageWidth - sideMargin - doc.getTextWidth(genText), 8.8);
+
+        doc.setLineWidth(0.4);
+        doc.line(sideMargin, 10.6, pageWidth - sideMargin, 10.6);
       }
     },
   });
 
-  // Second pass: Add deadline footnote & page count cleanly on every page (non-overlapping with bottom margin 18mm)
+  // Second pass: Add crisp black-and-white deadline footnote & page numbering on every page
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
     doc.setFont(PDF_FONT_FAMILY, 'normal');
-    doc.setFontSize(6.5);
-    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(6.6);
+    doc.setTextColor(...BLACK);
+    doc.setDrawColor(...BLACK);
 
-    // Subtle divider line above footnote
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.2);
-    doc.line(10, pageHeight - 13.5, pageWidth - 10, pageHeight - 13.5);
+    // Clear black horizontal divider line above footer (non-overlapping with bottom margin 14mm)
+    doc.setLineWidth(0.35);
+    doc.line(sideMargin, pageHeight - 11.2, pageWidth - sideMargin, pageHeight - 11.2);
 
-    // Line 1: Official Deadline Footnote
+    // Line 1: Official Deadline Footnote & Monochrome Status Legend
     doc.text(
-      'Official Submission Deadline: Sunday, December 20, 2026, at 11:59:59 PM PHT (Asia/Manila). Late entries remain accepted ([LATE]); participant edits are marked ([EDITED]).',
-      10,
-      pageHeight - 9.5
+      'Official Submission Deadline: Sunday, December 20, 2026, at 11:59:59 PM PHT (Asia/Manila). Status Labels: [ORIGINAL] unedited, [EDITED] participant-modified, [LATE] submitted after deadline.',
+      sideMargin,
+      pageHeight - 7.8
     );
 
     // Line 2: Report metadata & Page X of Y
-    doc.setTextColor(100, 116, 139);
     doc.text(
       'Monito Monita 2026 • Official Organizer Report • Subsidized Cap: ₱500.00 • Final purchase receipt governs actual excess payable',
-      10,
-      pageHeight - 5.5
+      sideMargin,
+      pageHeight - 4.4
     );
 
+    doc.setFont(PDF_FONT_FAMILY, 'bold');
     const pageText = `Page ${i} of ${totalPages}`;
-    doc.text(pageText, pageWidth - 10 - doc.getTextWidth(pageText), pageHeight - 5.5);
+    doc.text(pageText, pageWidth - sideMargin - doc.getTextWidth(pageText), pageHeight - 4.4);
   }
 
   const arrayBuffer = doc.output('arraybuffer');
