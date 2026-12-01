@@ -11,7 +11,6 @@ import {
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
 import { isSubmissionLate } from '../../lib/constants/deadline';
-import { getEditorAcknowledgment } from '../../lib/data/acknowledgment';
 
 // Official 29 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
@@ -46,6 +45,7 @@ export interface OrganizerAuditRecord {
     submittedAt?: string;
     updatedAt?: string;
     isLate?: boolean;
+    isEdited?: boolean;
     editorAcknowledgment?: 'self' | 'behalf';
     editorAcknowledgedAt?: string;
   };
@@ -207,10 +207,60 @@ export async function getOrganizerAuditDataAction(): Promise<
       return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load participants.' };
     }
 
-    // 2. Fetch all wishlists (including image_url & organizer_note)
-    const { data: wishlistsData, error: wError } = await client
+    // 2. Fetch all wishlists (including private organizer_note, participant_edited_at, and editor acknowledgment)
+    type OrganizerWishlistRow = {
+      id: string;
+      participant_id: string;
+      gift_name: string;
+      unit_price: number | string;
+      quantity: number | string;
+      total_cost: number | string;
+      excess: number | string;
+      image_url: string | null;
+      organizer_note: string | null;
+      status: string;
+      submitted_at: string | null;
+      updated_at: string | null;
+      participant_edited_at?: string | null;
+      editor_acknowledgment?: 'self' | 'behalf' | null;
+      editor_acknowledged_at?: string | null;
+    };
+
+    let wishlistsData: OrganizerWishlistRow[] | null = null;
+    let wError: { message: string; code?: string } | null = null;
+    let hasParticipantEditedCol = true;
+
+    const fullWishlistQuery = await client
       .from('wishlists')
-      .select('id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status, submitted_at, updated_at');
+      .select(
+        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status, submitted_at, updated_at, participant_edited_at, editor_acknowledgment, editor_acknowledged_at'
+      );
+
+    if (fullWishlistQuery.error && fullWishlistQuery.error.code === '42703') {
+      // Fallback when Phase 3 migration (`participant_edited_at`) has not yet been applied
+      hasParticipantEditedCol = false;
+      const legacyWishlistQuery = await client
+        .from('wishlists')
+        .select(
+          'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status, submitted_at, updated_at, editor_acknowledgment, editor_acknowledged_at'
+        );
+
+      if (legacyWishlistQuery.error && legacyWishlistQuery.error.code === '42703') {
+        const baseWishlistQuery = await client
+          .from('wishlists')
+          .select(
+            'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, image_url, organizer_note, status, submitted_at, updated_at'
+          );
+        wishlistsData = baseWishlistQuery.data as OrganizerWishlistRow[] | null;
+        wError = baseWishlistQuery.error;
+      } else {
+        wishlistsData = legacyWishlistQuery.data as OrganizerWishlistRow[] | null;
+        wError = legacyWishlistQuery.error;
+      }
+    } else {
+      wishlistsData = fullWishlistQuery.data as OrganizerWishlistRow[] | null;
+      wError = fullWishlistQuery.error;
+    }
 
     if (wError) {
       console.error('[Organizer Action Error] Failed to fetch wishlists:', wError.message);
@@ -227,7 +277,42 @@ export async function getOrganizerAuditDataAction(): Promise<
       return { success: false, code: 'DATABASE_ERROR', message: 'Failed to load fulfillments.' };
     }
 
-    const wishlistMap = new Map();
+    // 4. Fetch persisted edit acknowledgments from Supabase (confidential service_role only)
+    // Ordered newest-first so the first entry per participant is the most recent acknowledgment.
+    const latestAckByParticipant = new Map<
+      string,
+      { type: 'self' | 'behalf'; acknowledgedAt: string }
+    >();
+    try {
+      const { data: ackRows, error: ackError } = await client
+        .from('edit_acknowledgments')
+        .select('participant_id, acknowledgment_type, acknowledged_at')
+        .order('acknowledged_at', { ascending: false });
+
+      if (!ackError && ackRows) {
+        for (const row of ackRows) {
+          if (
+            row.participant_id &&
+            !latestAckByParticipant.has(row.participant_id) &&
+            (row.acknowledgment_type === 'self' || row.acknowledgment_type === 'behalf')
+          ) {
+            latestAckByParticipant.set(row.participant_id, {
+              type: row.acknowledgment_type,
+              acknowledgedAt: row.acknowledged_at,
+            });
+          }
+        }
+      } else if (ackError) {
+        console.error(
+          '[Organizer Action Warning] Could not load edit_acknowledgments:',
+          ackError.message
+        );
+      }
+    } catch {
+      // Non-blocking fallback: organizer audit still loads even if table query fails
+    }
+
+    const wishlistMap = new Map<string, OrganizerWishlistRow>();
     (wishlistsData || []).forEach((w) => wishlistMap.set(w.participant_id, w));
 
     const fulfillmentMap = new Map();
@@ -238,7 +323,26 @@ export async function getOrganizerAuditDataAction(): Promise<
       const f = fulfillmentMap.get(p.id);
       const groupObj = Array.isArray(p.family_groups) ? p.family_groups[0] : p.family_groups;
       const groupName = groupObj?.name || p.family_group_id;
-      const ack = getEditorAcknowledgment(p.id);
+
+      // Prefer acknowledgment persisted directly on the active wishlist row;
+      // fall back to latest persisted row in `edit_acknowledgments` for historical records.
+      const tableAck = latestAckByParticipant.get(p.id);
+      const resolvedAck = w?.editor_acknowledgment
+        ? {
+            type: w.editor_acknowledgment,
+            acknowledgedAt: w.editor_acknowledged_at || undefined,
+          }
+        : tableAck;
+
+      const isEdited = w
+        ? hasParticipantEditedCol
+          ? Boolean(w.participant_edited_at)
+          : Boolean(
+              w.updated_at &&
+                w.submitted_at &&
+                new Date(w.updated_at).getTime() - new Date(w.submitted_at).getTime() > 1000
+            )
+        : false;
 
       return {
         participantId: p.id,
@@ -257,10 +361,11 @@ export async function getOrganizerAuditDataAction(): Promise<
               organizerNote: w.organizer_note || undefined,
               status: w.status,
               submittedAt: w.submitted_at || undefined,
-              updatedAt: w.updated_at || undefined,
+              updatedAt: (hasParticipantEditedCol ? w.participant_edited_at : w.updated_at) || w.submitted_at || undefined,
               isLate: isSubmissionLate(w.submitted_at),
-              editorAcknowledgment: ack?.type,
-              editorAcknowledgedAt: ack?.acknowledgedAt,
+              isEdited,
+              editorAcknowledgment: resolvedAck?.type,
+              editorAcknowledgedAt: resolvedAck?.acknowledgedAt,
             }
           : undefined,
         fulfillment: {
@@ -399,12 +504,12 @@ export async function saveOrganizerNoteAction(
   }
 
   try {
-    const now = new Date().toISOString();
+    // Only update organizer_note; never touch participant_edited_at so organizer notes
+    // cannot falsely mark an untouched participant wishlist as EDITED.
     const { data: updatedRows, error } = await client
       .from('wishlists')
       .update({
         organizer_note: note,
-        updated_at: now,
       })
       .eq('participant_id', cleanParticipantId)
       .select('id, participant_id');

@@ -49,6 +49,7 @@ export interface DatabaseCatalogViewRow {
   notes: string | null;
   submitted_at: string;
   updated_at?: string | null;
+  participant_edited_at?: string | null;
 }
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -105,20 +106,35 @@ export function mapDatabaseToUI(
       typeof row.excess === 'number' ? row.excess : parseFloat(row.excess || '0');
 
     const submittedAt = row.submitted_at;
-    const updatedAt = row.updated_at || undefined;
+    const hasParticipantEditedCol = Object.prototype.hasOwnProperty.call(
+      row,
+      'participant_edited_at'
+    );
+    const participantEditedAt = row.participant_edited_at || undefined;
+    const rawUpdatedAt = row.updated_at || undefined;
     const isLate = isSubmissionLate(submittedAt);
 
-    // Critical Requirement: A wishlist is only EDITED if it was successfully updated in the database
-    // after its initial submission. Opening the form, confirming identity/acknowledgment, or canceling
-    // does not touch the wishlists table and must NEVER mark a wishlist as EDITED.
-    // - Initial submissions have submitted_at == updated_at.
-    // - Successful updates set updated_at to the modification time while preserving original submitted_at.
-    const isEdited = Boolean(
-      updatedAt &&
-      submittedAt &&
-      (new Date(updatedAt).getTime() - new Date(submittedAt).getTime()) > 1000
-    );
-    const isLateEdit = Boolean(isEdited && updatedAt && isSubmissionLate(updatedAt));
+    // Critical Requirement: A wishlist is only EDITED if a participant successfully saved a
+    // modification to their existing wishlist. Organizer-only actions (such as adding or
+    // clearing an internal organizer_note), opening the form, confirming identity, or
+    // canceling must NEVER mark a wishlist as EDITED.
+    // - When `participant_edited_at` is present (post-Phase 3 migration), it is the sole
+    //   authoritative signal: NULL on initial submission, populated only on participant edits.
+    // - Pre-migration fallback uses `updated_at > submitted_at + 1000ms` when column is absent.
+    const isEdited = hasParticipantEditedCol
+      ? Boolean(participantEditedAt)
+      : Boolean(
+          rawUpdatedAt &&
+            submittedAt &&
+            new Date(rawUpdatedAt).getTime() - new Date(submittedAt).getTime() > 1000
+        );
+    const effectiveEditedAt = hasParticipantEditedCol
+      ? participantEditedAt
+      : isEdited
+      ? rawUpdatedAt
+      : undefined;
+    const isLateEdit = Boolean(isEdited && effectiveEditedAt && isSubmissionLate(effectiveEditedAt));
+    const updatedAt = effectiveEditedAt || submittedAt;
 
     const item: WishlistItem = {
       id: row.wishlist_id,
@@ -213,21 +229,40 @@ export async function getPublicCatalogData(): Promise<CatalogDataResult> {
       throw new Error(`Failed to query public_catalog_view: ${catalogError.message}`);
     }
 
-    // Query wishlists timestamps (granted to anon) to enrich catalog items with updated_at
+    // Query wishlists edit timestamps (explicitly granted to anon) to enrich catalog items.
+    // Prefers dedicated `participant_edited_at` (immune to organizer_note updates), with safe
+    // fallback to `updated_at` if the Phase 3 migration has not yet been applied.
     let enrichedCatalogData: DatabaseCatalogViewRow[] = (catalogData || []) as DatabaseCatalogViewRow[];
     try {
-      const { data: wishlistsMeta } = await publicClient
+      const { data: wishlistsMeta, error: metaError } = await publicClient
         .from('wishlists')
-        .select('id, participant_id, updated_at');
-      if (wishlistsMeta && wishlistsMeta.length > 0) {
+        .select('id, participant_id, updated_at, participant_edited_at');
+
+      if (!metaError && wishlistsMeta) {
         const metaByParticipant = new Map(wishlistsMeta.map((w) => [w.participant_id, w]));
         enrichedCatalogData = enrichedCatalogData.map((row) => {
           const meta = metaByParticipant.get(row.participant_id);
           return {
             ...row,
             updated_at: meta?.updated_at || row.updated_at,
+            participant_edited_at: meta ? meta.participant_edited_at ?? null : null,
           };
         });
+      } else if (metaError) {
+        // Fallback for environments where `participant_edited_at` migration is pending
+        const { data: legacyMeta } = await publicClient
+          .from('wishlists')
+          .select('id, participant_id, updated_at');
+        if (legacyMeta && legacyMeta.length > 0) {
+          const metaByParticipant = new Map(legacyMeta.map((w) => [w.participant_id, w]));
+          enrichedCatalogData = enrichedCatalogData.map((row) => {
+            const meta = metaByParticipant.get(row.participant_id);
+            return {
+              ...row,
+              updated_at: meta?.updated_at || row.updated_at,
+            };
+          });
+        }
       }
     } catch {
       // Non-blocking fallback: catalog mapping continues even if extra metadata query fails

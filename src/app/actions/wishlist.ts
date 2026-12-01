@@ -75,20 +75,27 @@ export async function recordEditAcknowledgmentAction(
     acknowledgedAt: now,
   });
 
-  // Attempt database persistence in dedicated audit table if client is available
+  // Persist in dedicated audit table when Supabase server client is available
   if (isSupabaseServerConfigured) {
     const client = getSupabaseServerClient();
     if (client) {
       try {
-        await client
+        const { error: ackInsertError } = await client
           .from('edit_acknowledgments')
           .insert({
             participant_id: cleanId,
             acknowledgment_type: acknowledgmentType,
             acknowledged_at: now,
           });
-      } catch {
-        // Table may not yet be created via migration; in-memory cache guarantees organizer visibility
+        if (ackInsertError) {
+          console.error(
+            '[Wishlist Action Warning] Failed to persist edit acknowledgment:',
+            ackInsertError.message
+          );
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[Wishlist Action Warning] Unexpected error persisting edit acknowledgment:', msg);
       }
     }
   }
@@ -490,6 +497,16 @@ export async function submitWishlistAction(
     const finalImageUrl = newIsGeneral ? null : sanitized.imageUrl || null;
     const finalNotes = sanitized.notes || null;
 
+    const validAcknowledgment: 'self' | 'behalf' | undefined =
+      input.editorAcknowledgment === 'self' || input.editorAcknowledgment === 'behalf'
+        ? input.editorAcknowledgment
+        : undefined;
+    const cachedAck = getEditorAcknowledgment(sanitized.participantId);
+    const resolvedAcknowledgment = validAcknowledgment || cachedAck?.type;
+    const resolvedAcknowledgedAt = resolvedAcknowledgment
+      ? input.editorAcknowledgedAt || cachedAck?.acknowledgedAt || now
+      : undefined;
+
     // Step 5: Branch A - Unconfirmed Initial Submission
     if (input.confirmOverwrite !== true) {
       // 5A.1: If existing record already on record, halt and return confirmation summary
@@ -511,7 +528,8 @@ export async function submitWishlistAction(
       }
 
       // 5A.2: Atomic INSERT for first submission (Race-condition safe)
-      const recordToInsert = {
+      // Note: participant_edited_at remains NULL on initial submissions so new wishlists never show EDITED.
+      const baseInsertRecord = {
         participant_id: sanitized.participantId,
         gift_name: sanitized.giftName,
         unit_price: sanitized.unitPrice,
@@ -526,13 +544,33 @@ export async function submitWishlistAction(
         updated_at: now,
       };
 
-      const { data: insertedRecord, error: insertError } = await client
+      const recordToInsert = resolvedAcknowledgment
+        ? {
+            ...baseInsertRecord,
+            editor_acknowledgment: resolvedAcknowledgment,
+            editor_acknowledged_at: resolvedAcknowledgedAt,
+          }
+        : baseInsertRecord;
+
+      const insertSelectCols =
+        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at';
+
+      let { data: insertedRecord, error: insertError } = await client
         .from('wishlists')
         .insert(recordToInsert)
-        .select(
-          'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at'
-        )
+        .select(insertSelectCols)
         .maybeSingle();
+
+      // Safe fallback if editor_acknowledgment columns are not yet present in an older schema
+      if (insertError && insertError.code === '42703' && resolvedAcknowledgment) {
+        const retryInsert = await client
+          .from('wishlists')
+          .insert(baseInsertRecord)
+          .select(insertSelectCols)
+          .maybeSingle();
+        insertedRecord = retryInsert.data;
+        insertError = retryInsert.error;
+      }
 
       // Catch potential concurrent insert race condition (PostgreSQL UNIQUE constraint code 23505)
       if (insertError) {
@@ -588,8 +626,6 @@ export async function submitWishlistAction(
 
       revalidatePath('/');
 
-      const ack = getEditorAcknowledgment(sanitized.participantId);
-
       return {
         success: true,
         item: {
@@ -607,12 +643,12 @@ export async function submitWishlistAction(
           notes: insertedRecord.notes || undefined,
           status: 'approved',
           submittedAt: insertedRecord.submitted_at,
-          updatedAt: insertedRecord.updated_at || insertedRecord.submitted_at,
+          updatedAt: insertedRecord.submitted_at,
           isLate: isSubmissionLate(insertedRecord.submitted_at),
           isEdited: false,
           isLateEdit: false,
-          editorAcknowledgment: input.editorAcknowledgment || ack?.type,
-          editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
+          editorAcknowledgment: resolvedAcknowledgment,
+          editorAcknowledgedAt: resolvedAcknowledgedAt,
         },
         isOverwrite: false,
         message: 'Your wishlist was successfully saved to the database and is live in the catalog!',
@@ -630,7 +666,8 @@ export async function submitWishlistAction(
 
     // IMPORTANT: Preserve original submission timestamp when an existing wishlist is edited.
     // If an on-time wishlist is edited after the deadline, do not classify it as late.
-    const recordToUpdate = {
+    // Set dedicated `participant_edited_at` so organizer-only note updates never trigger EDITED.
+    const baseUpdateRecord = {
       gift_name: sanitized.giftName,
       unit_price: sanitized.unitPrice,
       quantity: sanitized.quantity,
@@ -643,16 +680,56 @@ export async function submitWishlistAction(
       updated_at: now,
     };
 
+    const ackUpdateFields = resolvedAcknowledgment
+      ? {
+          editor_acknowledgment: resolvedAcknowledgment,
+          editor_acknowledged_at: resolvedAcknowledgedAt,
+        }
+      : {};
+
+    const recordToUpdate = {
+      ...baseUpdateRecord,
+      ...ackUpdateFields,
+      participant_edited_at: now,
+    };
+
+    const updateSelectCols =
+      'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at';
+
     // Atomic conditional update: matches BOTH participant_id AND the specific expected id
-    const { data: updatedRecord, error: updateError } = await client
+    let { data: updatedRecord, error: updateError } = await client
       .from('wishlists')
       .update(recordToUpdate)
       .eq('participant_id', sanitized.participantId)
       .eq('id', input.expectedWishlistId)
-      .select(
-        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at'
-      )
+      .select(updateSelectCols)
       .maybeSingle();
+
+    // Safe fallback if `participant_edited_at` migration has not yet been applied
+    if (updateError && updateError.code === '42703') {
+      const retryWithAck = await client
+        .from('wishlists')
+        .update({ ...baseUpdateRecord, ...ackUpdateFields })
+        .eq('participant_id', sanitized.participantId)
+        .eq('id', input.expectedWishlistId)
+        .select(updateSelectCols)
+        .maybeSingle();
+
+      if (retryWithAck.error && retryWithAck.error.code === '42703' && resolvedAcknowledgment) {
+        const retryBase = await client
+          .from('wishlists')
+          .update(baseUpdateRecord)
+          .eq('participant_id', sanitized.participantId)
+          .eq('id', input.expectedWishlistId)
+          .select(updateSelectCols)
+          .maybeSingle();
+        updatedRecord = retryBase.data;
+        updateError = retryBase.error;
+      } else {
+        updatedRecord = retryWithAck.data;
+        updateError = retryWithAck.error;
+      }
+    }
 
     if (updateError) {
       console.error('[Wishlist Action Error] Update failed:', updateError.message);
@@ -701,15 +778,13 @@ export async function submitWishlistAction(
 
     revalidatePath('/');
 
-    // Record editor acknowledgment if provided
-    if (input.editorAcknowledgment) {
+    // Update in-memory fallback cache if acknowledgment was provided
+    if (resolvedAcknowledgment && resolvedAcknowledgedAt) {
       setEditorAcknowledgment(sanitized.participantId, {
-        type: input.editorAcknowledgment,
-        acknowledgedAt: input.editorAcknowledgedAt || now,
+        type: resolvedAcknowledgment,
+        acknowledgedAt: resolvedAcknowledgedAt,
       });
     }
-
-    const ack = getEditorAcknowledgment(sanitized.participantId);
 
     return {
       success: true,
@@ -728,12 +803,12 @@ export async function submitWishlistAction(
         notes: updatedRecord.notes || undefined,
         status: 'approved',
         submittedAt: updatedRecord.submitted_at,
-        updatedAt: updatedRecord.updated_at || now,
+        updatedAt: now,
         isLate: isSubmissionLate(updatedRecord.submitted_at),
         isEdited: true,
-        isLateEdit: isSubmissionLate(updatedRecord.updated_at || now),
-        editorAcknowledgment: input.editorAcknowledgment || ack?.type,
-        editorAcknowledgedAt: input.editorAcknowledgedAt || ack?.acknowledgedAt,
+        isLateEdit: isSubmissionLate(now),
+        editorAcknowledgment: resolvedAcknowledgment,
+        editorAcknowledgedAt: resolvedAcknowledgedAt,
       },
       isOverwrite: true,
       message: 'Your wishlist was successfully updated and saved to the database!',
