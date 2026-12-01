@@ -64,6 +64,9 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Fulfillment Status', key: 'fulfillment', width: 22 },
     { header: 'Picked By (Donor)', key: 'pickedBy', width: 24 },
     { header: 'Submission Timing', key: 'submissionTiming', width: 20 },
+    { header: 'Edit Status', key: 'editStatus', width: 15 },
+    { header: 'Submitted At (PHT)', key: 'submittedAt', width: 26 },
+    { header: 'Last Edited At (PHT)', key: 'editedAt', width: 26 },
   ];
 
   // Style header row
@@ -111,6 +114,9 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       fulfillment: p.fulfillmentStatus,
       pickedBy: p.pickedBy || '',
       submissionTiming: p.submissionTiming,
+      editStatus: p.editStatus,
+      submittedAt: isSubmitted ? p.submittedAtFormatted : '—',
+      editedAt: isSubmitted && p.isEdited ? p.editedAtFormatted : '—',
     });
 
     row.height = 24;
@@ -128,8 +134,15 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
         };
       }
 
-      // Column formatting: center align No (1), Group Code (2), Status (5), Qty (8)
-      if (colNumber === 1 || colNumber === 2 || colNumber === 5 || colNumber === 8) {
+      // Column formatting: center align No (1), Group Code (2), Status (5), Qty (8), Submission Timing (17), Edit Status (18)
+      if (
+        colNumber === 1 ||
+        colNumber === 2 ||
+        colNumber === 5 ||
+        colNumber === 8 ||
+        colNumber === 17 ||
+        colNumber === 18
+      ) {
         cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
       }
 
@@ -141,8 +154,10 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     });
   });
 
-  // Enable auto filter on all participant rows
-  wsWishlist.autoFilter = 'A1:P30';
+  // Enable dynamic auto filter covering all header columns (including Column Q Submission Timing through last column) and all data rows
+  const lastDataRow = Math.max(1, data.participants.length + 1);
+  const lastWishlistColLetter = wsWishlist.getColumn(wsWishlist.columns.length).letter;
+  wsWishlist.autoFilter = `A1:${lastWishlistColLetter}${lastDataRow}`;
 
   // ============================================================================
   // SHEET 2: Summary
@@ -187,21 +202,21 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
   const summaryMetrics = [
     {
       metric: 'Total Official Participants',
-      formula: "COUNTA('Official Wishlist'!D2:D30)",
+      formula: `COUNTA('Official Wishlist'!D2:D${lastDataRow})`,
       result: data.totals.totalParticipants,
       format: '#,##0',
       note: 'Total family members in registered roster',
     },
     {
       metric: 'Total Wishlists Submitted',
-      formula: 'COUNTIF(\'Official Wishlist\'!E2:E30, "Submitted")',
+      formula: `COUNTIF('Official Wishlist'!E2:E${lastDataRow}, "Submitted")`,
       result: data.totals.totalSubmitted,
       format: '#,##0',
       note: 'Participants with active gift wishlists',
     },
     {
       metric: 'Total Participants Without Wishlists',
-      formula: 'COUNTIF(\'Official Wishlist\'!E2:E30, "Not Submitted")',
+      formula: `COUNTIF('Official Wishlist'!E2:E${lastDataRow}, "Not Submitted")`,
       result: data.totals.totalMissing,
       format: '#,##0',
       note: 'Awaiting submission (deadline: Dec 20, 2026 11:59 PM PHT)',
@@ -215,38 +230,52 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     },
     {
       metric: 'Total Expected Gift Cost',
-      formula: "SUM('Official Wishlist'!I2:I30)",
+      formula: `SUM('Official Wishlist'!I2:I${lastDataRow})`,
       result: data.totals.totalCost,
       format: PHP_CURRENCY_FORMAT,
       note: 'Sum of all submitted wishlist total costs',
     },
     {
       metric: 'Total Subsidy Budget (Submitted)',
-      formula: "SUM('Official Wishlist'!J2:J30)",
+      formula: `SUM('Official Wishlist'!J2:J${lastDataRow})`,
       result: data.totals.totalSubsidy,
       format: PHP_CURRENCY_FORMAT,
       note: '₱500 per submitted participant',
     },
     {
       metric: 'Total Excess Shouldered',
-      formula: "SUM('Official Wishlist'!K2:K30)",
+      formula: `SUM('Official Wishlist'!K2:K${lastDataRow})`,
       result: data.totals.totalExcess,
       format: PHP_CURRENCY_FORMAT,
       note: 'Sum of per-participant excess over ₱500',
     },
     {
       metric: 'Gifts Granted on Revelation Day',
-      formula: 'COUNTIF(\'Official Wishlist\'!O2:O30, "Granted")',
+      formula: `COUNTIF('Official Wishlist'!O2:O${lastDataRow}, "Granted")`,
       result: data.totals.totalFulfilled,
       format: '#,##0',
       note: 'Confidential fulfillment audit verified',
     },
     {
       metric: 'Unfulfilled / Pending Gifts',
-      formula: 'COUNTIF(\'Official Wishlist\'!O2:O30, "Pending Verification") + COUNTIF(\'Official Wishlist\'!O2:O30, "Not Granted")',
+      formula: `COUNTIF('Official Wishlist'!O2:O${lastDataRow}, "Pending Verification") + COUNTIF('Official Wishlist'!O2:O${lastDataRow}, "Not Granted")`,
       result: data.totals.totalUnfulfilled,
       format: '#,##0',
       note: 'Pending verification on exchange day',
+    },
+    {
+      metric: 'Late Submissions',
+      formula: `COUNTIF('Official Wishlist'!Q2:Q${lastDataRow}, "Late")`,
+      result: data.totals.totalLate,
+      format: '#,##0',
+      note: 'Submitted after Dec 20, 2026 11:59:59 PM PHT',
+    },
+    {
+      metric: 'Edited Wishlists',
+      formula: `COUNTIF('Official Wishlist'!R2:R${lastDataRow}, "Edited")`,
+      result: data.totals.totalEdited,
+      format: '#,##0',
+      note: 'Modified by participant after initial submission',
     },
   ];
 
@@ -298,25 +327,25 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     const row = wsGroup.addRow({
       code: g.code,
       name: g.name,
-      count: { formula: `COUNTIF('Official Wishlist'!$B$2:$B$30, A${rowNumber})`, result: g.totalParticipants },
+      count: { formula: `COUNTIF('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber})`, result: g.totalParticipants },
       submitted: {
-        formula: `COUNTIFS('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$E$2:$E$30, "Submitted")`,
+        formula: `COUNTIFS('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber}, 'Official Wishlist'!$E$2:$E$${lastDataRow}, "Submitted")`,
         result: g.submittedWishlists,
       },
       missing: {
-        formula: `COUNTIFS('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$E$2:$E$30, "Not Submitted")`,
+        formula: `COUNTIFS('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber}, 'Official Wishlist'!$E$2:$E$${lastDataRow}, "Not Submitted")`,
         result: g.missingWishlists,
       },
       cost: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$I$2:$I$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber}, 'Official Wishlist'!$I$2:$I$${lastDataRow})`,
         result: g.totalCost,
       },
       subsidy: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$J$2:$J$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber}, 'Official Wishlist'!$J$2:$J$${lastDataRow})`,
         result: g.totalSubsidy,
       },
       excess: {
-        formula: `SUMIF('Official Wishlist'!$B$2:$B$30, A${rowNumber}, 'Official Wishlist'!$K$2:$K$30)`,
+        formula: `SUMIF('Official Wishlist'!$B$2:$B$${lastDataRow}, A${rowNumber}, 'Official Wishlist'!$K$2:$K$${lastDataRow})`,
         result: g.totalExcess,
       },
     });
@@ -337,7 +366,6 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
 
   // Reconciled Total Row at bottom of Group Summary
   const lastGroupRow = data.groups.length + 1;
-  const totalRowNumber = lastGroupRow + 1;
   const totalGroupRow = wsGroup.addRow({
     code: 'TOTAL',
     name: 'All 11 Family Groups',
@@ -392,6 +420,8 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Recipient Signature / Verification', key: 'signature', width: 30 },
     { header: 'Organizer Audit Notes', key: 'notes', width: 32 },
     { header: 'Submission Timing', key: 'submissionTiming', width: 20 },
+    { header: 'Edit Status', key: 'editStatus', width: 15 },
+    { header: 'Submitted At (PHT)', key: 'submittedAt', width: 26 },
   ];
 
   const trackingHeader = wsTracking.getRow(1);
@@ -422,6 +452,8 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       signature: '', // Blank for physical sign-off
       notes: p.fulfillmentNotes || '',
       submissionTiming: p.submissionTiming,
+      editStatus: p.editStatus,
+      submittedAt: isSubmitted ? p.submittedAtFormatted : '—',
     });
 
     row.height = 24;
@@ -435,7 +467,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
           fgColor: { argb: 'FFFDF8F6' },
         };
       }
-      if (colNumber === 1 || colNumber === 4 || colNumber === 10) {
+      if (colNumber === 1 || colNumber === 4 || colNumber === 10 || colNumber === 13 || colNumber === 14) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       }
       if (colNumber === 6 || colNumber === 7) {
@@ -444,6 +476,9 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       }
     });
   });
+
+  const lastTrackingColLetter = wsTracking.getColumn(wsTracking.columns.length).letter;
+  wsTracking.autoFilter = `A1:${lastTrackingColLetter}${lastDataRow}`;
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);

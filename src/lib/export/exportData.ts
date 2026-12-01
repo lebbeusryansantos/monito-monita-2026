@@ -1,7 +1,6 @@
 import 'server-only';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase/server';
 import { INITIAL_PARTICIPANTS, FAMILY_GROUPS } from '../../data/mockData';
-import { FamilyGroupId } from '../../types';
 import { isSubmissionLate, getParticipantSubmissionTiming } from '../constants/deadline';
 
 export interface ExportParticipantRow {
@@ -29,7 +28,12 @@ export interface ExportParticipantRow {
   pickedBy: string;
   fulfillmentNotes: string;
   submittedAt: string | null;
+  submittedAtFormatted: string;
+  editedAt: string | null;
+  editedAtFormatted: string;
   isLate: boolean;
+  isEdited: boolean;
+  editStatus: 'Edited' | 'Original' | '—';
   submissionTiming: 'On Time' | 'Late' | 'Overdue' | 'Awaiting';
 }
 
@@ -49,6 +53,8 @@ export interface ExportOverallTotals {
   totalParticipants: number;
   totalSubmitted: number;
   totalMissing: number;
+  totalLate: number;
+  totalEdited: number;
   submissionRate: number; // 0 to 1
   totalCost: number;
   totalSubsidy: number;
@@ -99,6 +105,28 @@ export function getPhilippineTimestamp(): {
 }
 
 /**
+ * Formats an ISO timestamp string consistently in Philippine Time (Asia/Manila, UTC+8).
+ * Returns '—' when null, undefined, or unparseable (never invents timestamps).
+ */
+export function formatPhilippineDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(parsed) + ' PHT'
+  );
+}
+
+/**
  * Retrieves the complete 2026 dataset for official exports.
  * Guaranteed:
  * - Includes all 29 official participants exactly once.
@@ -141,16 +169,61 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       return buildMockExportData(iso, formatted, dateStamp);
     }
 
-    // 3. Fetch all wishlists (including image_url)
-    const { data: wishlistsData, error: wError } = await client
+    // 3. Fetch all wishlists (including dedicated participant_edited_at from Phase 3)
+    interface ExportWishlistDbRow {
+      id: string;
+      participant_id: string;
+      gift_name: string;
+      unit_price: number | string;
+      quantity: number | string;
+      total_cost: number | string;
+      excess: number | string | null;
+      is_surprise: boolean;
+      specifications: string | null;
+      procurement_source: string | null;
+      notes: string | null;
+      organizer_note: string | null;
+      image_url: string | null;
+      status: string;
+      submitted_at: string | null;
+      participant_edited_at?: string | null;
+    }
+
+    interface ExportFulfillmentDbRow {
+      id: string;
+      participant_id: string;
+      granted_on_the_day: boolean | null;
+      picked_by: string | null;
+      notes: string | null;
+    }
+
+    let wishlistsData: ExportWishlistDbRow[] | null = null;
+    let wError: { message: string; code?: string } | null = null;
+
+    const fullWishlistsQuery = await client
       .from('wishlists')
       .select(
-        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, notes, organizer_note, image_url, status, submitted_at'
+        'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, notes, organizer_note, image_url, status, submitted_at, participant_edited_at'
       );
+
+    if (fullWishlistsQuery.error && fullWishlistsQuery.error.code === '42703') {
+      // Safe fallback when Phase 3 migration (`participant_edited_at`) is pending.
+      // Intentionally does NOT fall back to general `updated_at` so organizer notes never trigger EDITED.
+      const legacyWishlistsQuery = await client
+        .from('wishlists')
+        .select(
+          'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, notes, organizer_note, image_url, status, submitted_at'
+        );
+      wishlistsData = legacyWishlistsQuery.data as ExportWishlistDbRow[] | null;
+      wError = legacyWishlistsQuery.error;
+    } else {
+      wishlistsData = fullWishlistsQuery.data as ExportWishlistDbRow[] | null;
+      wError = fullWishlistsQuery.error;
+    }
 
     if (wError) {
       console.warn('[Export Data] Failed to load wishlists from database:', wError.message);
-      return await buildMockExportData(iso, formatted, dateStamp);
+      return buildMockExportData(iso, formatted, dateStamp);
     }
 
     // 4. Fetch all fulfillments (confidential)
@@ -160,7 +233,7 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
 
     if (fError) {
       console.warn('[Export Data] Failed to load fulfillments from database:', fError.message);
-      return await buildMockExportData(iso, formatted, dateStamp);
+      return buildMockExportData(iso, formatted, dateStamp);
     }
 
     const groupMap = new Map<string, { code: string; name: string; location: string }>();
@@ -172,11 +245,13 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       });
     });
 
-    const wishlistMap = new Map<string, any>();
+    const wishlistMap = new Map<string, ExportWishlistDbRow>();
     (wishlistsData || []).forEach((w) => wishlistMap.set(w.participant_id, w));
 
-    const fulfillmentMap = new Map<string, any>();
-    (fulfillmentsData || []).forEach((f) => fulfillmentMap.set(f.participant_id, f));
+    const fulfillmentMap = new Map<string, ExportFulfillmentDbRow>();
+    ((fulfillmentsData || []) as ExportFulfillmentDbRow[]).forEach((f) =>
+      fulfillmentMap.set(f.participant_id, f)
+    );
 
     // Map 29 participants into unified export rows
     const participantRows: ExportParticipantRow[] = participantsData.map((p, index) => {
@@ -219,8 +294,18 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         }
       }
 
-      const isLate = hasWishlist && isSubmissionLate(w?.submitted_at);
-      const rawTiming = getParticipantSubmissionTiming(hasWishlist, w?.submitted_at);
+      const submittedAt = hasWishlist ? w.submitted_at || null : null;
+      // Dedicated participant-edit timestamp only (never relies on general updated_at)
+      const editedAt = hasWishlist ? w.participant_edited_at || null : null;
+      const isLate = hasWishlist && isSubmissionLate(submittedAt);
+      const isEdited = hasWishlist && Boolean(editedAt);
+      const editStatus: ExportParticipantRow['editStatus'] = !hasWishlist
+        ? '—'
+        : isEdited
+        ? 'Edited'
+        : 'Original';
+
+      const rawTiming = getParticipantSubmissionTiming(hasWishlist, submittedAt);
       const submissionTiming: ExportParticipantRow['submissionTiming'] =
         rawTiming === 'on_time'
           ? 'On Time'
@@ -254,8 +339,13 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         fulfillmentStatus,
         pickedBy: f?.picked_by || '',
         fulfillmentNotes: f?.notes || '',
-        submittedAt: w?.submitted_at || null,
+        submittedAt,
+        submittedAtFormatted: hasWishlist ? formatPhilippineDateTime(submittedAt) : '—',
+        editedAt,
+        editedAtFormatted: isEdited ? formatPhilippineDateTime(editedAt) : '—',
         isLate,
+        isEdited,
+        editStatus,
         submissionTiming,
       };
     });
@@ -285,6 +375,8 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
     // Compute Overall Totals
     const submittedAll = participantRows.filter((p) => p.wishlistStatus === 'Submitted');
     const missingAll = participantRows.filter((p) => p.wishlistStatus === 'Not Submitted');
+    const totalLateAll = submittedAll.filter((p) => p.isLate).length;
+    const totalEditedAll = submittedAll.filter((p) => p.isEdited).length;
     const totalCostAll = submittedAll.reduce((sum, p) => sum + (p.totalCost ?? 0), 0);
     const totalSubsidyAll = submittedAll.length * 500;
     const totalExcessAll = submittedAll.reduce((sum, p) => sum + (p.excess ?? 0), 0);
@@ -297,6 +389,8 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       totalParticipants: participantRows.length,
       totalSubmitted: submittedAll.length,
       totalMissing: missingAll.length,
+      totalLate: totalLateAll,
+      totalEdited: totalEditedAll,
       submissionRate: participantRows.length > 0 ? submittedAll.length / participantRows.length : 0,
       totalCost: totalCostAll,
       totalSubsidy: totalSubsidyAll,
@@ -366,8 +460,17 @@ function buildMockExportData(
       }
     }
 
-    const isLate = hasWishlist && isSubmissionLate(w?.submittedAt);
-    const rawTiming = getParticipantSubmissionTiming(hasWishlist, w?.submittedAt);
+    const submittedAt = hasWishlist ? w.submittedAt || null : null;
+    const isEdited = hasWishlist && Boolean(w?.isEdited);
+    const editedAt = isEdited ? w?.updatedAt || null : null;
+    const editStatus: ExportParticipantRow['editStatus'] = !hasWishlist
+      ? '—'
+      : isEdited
+      ? 'Edited'
+      : 'Original';
+
+    const isLate = hasWishlist && isSubmissionLate(submittedAt);
+    const rawTiming = getParticipantSubmissionTiming(hasWishlist, submittedAt);
     const submissionTiming: ExportParticipantRow['submissionTiming'] =
       rawTiming === 'on_time'
         ? 'On Time'
@@ -401,8 +504,13 @@ function buildMockExportData(
       fulfillmentStatus,
       pickedBy: p.fulfillment?.pickedBy || '',
       fulfillmentNotes: p.fulfillment?.notes || '',
-      submittedAt: w?.submittedAt || null,
+      submittedAt,
+      submittedAtFormatted: hasWishlist ? formatPhilippineDateTime(submittedAt) : '—',
+      editedAt,
+      editedAtFormatted: isEdited ? formatPhilippineDateTime(editedAt) : '—',
       isLate,
+      isEdited,
+      editStatus,
       submissionTiming,
     };
   });
@@ -430,6 +538,8 @@ function buildMockExportData(
 
   const submittedAll = participantRows.filter((p) => p.wishlistStatus === 'Submitted');
   const missingAll = participantRows.filter((p) => p.wishlistStatus === 'Not Submitted');
+  const totalLateAll = submittedAll.filter((p) => p.isLate).length;
+  const totalEditedAll = submittedAll.filter((p) => p.isEdited).length;
   const totalCostAll = submittedAll.reduce((sum, p) => sum + (p.totalCost ?? 0), 0);
   const totalSubsidyAll = submittedAll.length * 500;
   const totalExcessAll = submittedAll.reduce((sum, p) => sum + (p.excess ?? 0), 0);
@@ -448,6 +558,8 @@ function buildMockExportData(
       totalParticipants: participantRows.length,
       totalSubmitted: submittedAll.length,
       totalMissing: missingAll.length,
+      totalLate: totalLateAll,
+      totalEdited: totalEditedAll,
       submissionRate: participantRows.length > 0 ? submittedAll.length / participantRows.length : 0,
       totalCost: totalCostAll,
       totalSubsidy: totalSubsidyAll,
