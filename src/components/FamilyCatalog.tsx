@@ -20,6 +20,9 @@ import { GiftDetailModal } from './GiftDetailModal';
 import { EditConfirmationModal } from './EditConfirmationModal';
 import { DeadlineCountdown } from './DeadlineCountdown';
 import { BackToTopButton } from './BackToTopButton';
+import { CatalogViewSelector, useCatalogViewMode } from './CatalogViewSelector';
+import { CatalogListView } from './CatalogListView';
+import { CatalogTableView } from './CatalogTableView';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
 
 interface FamilyCatalogProps {
@@ -48,6 +51,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'submitted' | 'unsubmitted'>('all');
+  const [viewMode, setViewMode] = useCatalogViewMode();
   const [activeModalData, setActiveModalData] = useState<{
     participant: Participant;
     item: WishlistItem;
@@ -326,43 +330,52 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </button>
         </div>
 
-        {/* Middle Row: Submission Status Filters */}
-        <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
-            Status:
-          </span>
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'all'
-                ? 'bg-stone-900 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            All Members ({totalParticipants})
-          </button>
-          <button
-            onClick={() => setStatusFilter('submitted')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'submitted'
-                ? 'bg-[#0f4c3a] text-white shadow-xs'
-                : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-300'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Submitted ({submittedCount})</span>
-          </button>
-          <button
-            onClick={() => setStatusFilter('unsubmitted')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              statusFilter === 'unsubmitted'
-                ? 'bg-amber-700 text-white shadow-xs'
-                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span>Waiting ({unsubmittedCount})</span>
-          </button>
+        {/* Middle Row: Submission Status Filters & View Mode Selector */}
+        <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
+              Status:
+            </span>
+            <button
+              onClick={() => setStatusFilter('all')}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'all'
+                  ? 'bg-stone-900 text-white shadow-xs'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+              }`}
+            >
+              All Members ({totalParticipants})
+            </button>
+            <button
+              onClick={() => setStatusFilter('submitted')}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'submitted'
+                  ? 'bg-[#0f4c3a] text-white shadow-xs'
+                  : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-300'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Submitted ({submittedCount})</span>
+            </button>
+            <button
+              onClick={() => setStatusFilter('unsubmitted')}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                statusFilter === 'unsubmitted'
+                  ? 'bg-amber-700 text-white shadow-xs'
+                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Waiting ({unsubmittedCount})</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider">
+              View:
+            </span>
+            <CatalogViewSelector viewMode={viewMode} onChange={setViewMode} />
+          </div>
         </div>
 
         {/* Bottom Row: Family Group Filter Pills */}
@@ -403,8 +416,23 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         </div>
       </div>
 
-      {/* Grid of Participant Cards (Both submitted wishlists and unsubmitted statuses) */}
+      {/* Multi-View Participant Catalog (Grid / List / Table sharing identical filtered data) */}
       {filteredParticipants.length > 0 ? (
+        viewMode === 'list' ? (
+          <CatalogListView
+            participants={filteredParticipants}
+            deadlineStatus={deadlineStatus}
+            onSelectWishlist={(participant, item) => setActiveModalData({ participant, item })}
+            onEditOrSubmit={handleTriggerConfirmation}
+          />
+        ) : viewMode === 'table' ? (
+          <CatalogTableView
+            participants={filteredParticipants}
+            deadlineStatus={deadlineStatus}
+            onSelectWishlist={(participant, item) => setActiveModalData({ participant, item })}
+            onEditOrSubmit={handleTriggerConfirmation}
+          />
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {filteredParticipants.map((p) => {
             // Case A: Participant has submitted a wishlist -> Display live GiftCard with immediate edit shortcut (Feature 2)
@@ -470,6 +498,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             );
           })}
         </div>
+        )
       ) : (
         /* Empty State */
         <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-stone-300 space-y-4 max-w-md mx-auto">
