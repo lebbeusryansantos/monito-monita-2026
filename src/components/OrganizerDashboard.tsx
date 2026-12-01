@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -814,6 +815,14 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 <span className="font-bold text-stone-200 text-xs">Dec 20, 2026 • 11:59 PM PHT</span>
               </div>
             </div>
+
+            <Link
+              href="/organizer/christmas-tracker"
+              className="inline-flex items-center gap-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-emerald-700 text-xs font-bold transition-colors shadow-xs"
+            >
+              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+              <span>Christmas Day Gift Tracker &rarr;</span>
+            </Link>
 
             <button
               onClick={handleLock}
