@@ -193,8 +193,20 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       const quantity = hasWishlist ? Number(w.quantity) : null;
       const totalCost = hasWishlist ? Number(w.total_cost) : null;
       const subsidyBudget = hasWishlist ? 500 : null;
-      // Net Excess / Remaining Budget: Total Cost - 500
-      const excess = hasWishlist && totalCost !== null ? totalCost - 500 : null;
+      // Per-participant excess over ₱500 budget: MAX(0, Total Cost - 500)
+      const rawDbExcess =
+        w?.excess !== null && w?.excess !== undefined && !Number.isNaN(Number(w.excess))
+          ? Number(w.excess)
+          : null;
+      const excess =
+        hasWishlist && totalCost !== null
+          ? Math.max(
+              0,
+              rawDbExcess !== null
+                ? rawDbExcess
+                : Math.round((totalCost - 500) * 100) / 100
+            )
+          : null;
 
       let fulfillmentStatus: ExportParticipantRow['fulfillmentStatus'] = 'Not Submitted';
       if (hasWishlist) {
@@ -337,7 +349,11 @@ function buildMockExportData(
     const quantity = hasWishlist ? w.quantity : null;
     const totalCost = hasWishlist ? w.totalCost : null;
     const subsidyBudget = hasWishlist ? 500 : null;
-    const excess = hasWishlist && totalCost !== null ? totalCost - 500 : null;
+    // Per-participant excess over ₱500 budget: MAX(0, Total Cost - 500)
+    const excess =
+      hasWishlist && totalCost !== null
+        ? Math.max(0, Math.round((totalCost - 500) * 100) / 100)
+        : null;
 
     let fulfillmentStatus: ExportParticipantRow['fulfillmentStatus'] = 'Not Submitted';
     if (hasWishlist) {

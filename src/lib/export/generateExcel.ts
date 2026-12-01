@@ -57,7 +57,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Quantity', key: 'qty', width: 11 },
     { header: 'Total Cost (PHP)', key: 'totalCost', width: 18 },
     { header: 'Subsidy Budget (PHP)', key: 'subsidy', width: 20 },
-    { header: 'Excess / Remaining Budget (PHP)', key: 'excess', width: 28 },
+    { header: 'Excess (PHP)', key: 'excess', width: 18 },
     { header: 'Technical Specifications', key: 'specs', width: 32 },
     { header: 'Procurement Source', key: 'source', width: 28 },
     { header: 'Additional Notes for Buyer', key: 'notes', width: 32 },
@@ -103,7 +103,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
         ? { formula: `IF(E${rowNumber}="Submitted", 500, "")`, result: subsidyResult }
         : '',
       excess: isSubmitted
-        ? { formula: `IF(E${rowNumber}="Submitted", I${rowNumber}-J${rowNumber}, "")`, result: excessResult }
+        ? { formula: `IF(E${rowNumber}="Submitted", MAX(0, I${rowNumber}-J${rowNumber}), "")`, result: excessResult }
         : '',
       specs: isSubmitted ? p.specifications : '—',
       source: isSubmitted ? p.procurementSource : '—',
@@ -228,11 +228,11 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       note: '₱500 per submitted participant',
     },
     {
-      metric: 'Total Excess / Remaining Budget',
+      metric: 'Total Excess Shouldered',
       formula: "SUM('Official Wishlist'!K2:K30)",
       result: data.totals.totalExcess,
       format: PHP_CURRENCY_FORMAT,
-      note: 'Net excess shouldered by recipients',
+      note: 'Sum of per-participant excess over ₱500',
     },
     {
       metric: 'Gifts Granted on Revelation Day',
@@ -282,7 +282,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
     { header: 'Missing Wishlists', key: 'missing', width: 20 },
     { header: 'Total Wishlist Cost (PHP)', key: 'cost', width: 26 },
     { header: 'Total Subsidy Budget (PHP)', key: 'subsidy', width: 26 },
-    { header: 'Total Excess / Remaining (PHP)', key: 'excess', width: 30 },
+    { header: 'Total Excess (PHP)', key: 'excess', width: 24 },
   ];
 
   const groupHeaderRow = wsGroup.getRow(1);
