@@ -38,6 +38,7 @@ import {
 } from '../lib/utils/validation';
 import { BackToTopButton } from './BackToTopButton';
 import { DeadlineCountdown } from './DeadlineCountdown';
+import { formatPhilippineTimestamp } from '../lib/constants/deadline';
 
 interface WishlistFormProps {
   participant: Participant;
@@ -68,12 +69,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   );
   const [quantity, setQuantity] = useState<number>(existing?.isSurprise ? 1 : (existing?.quantity ?? 1));
   const [specifications, setSpecifications] = useState<string>(
-    isInitialSurprise ? '' : (existing?.specifications ?? '')
+    existing ? (isInitialSurprise ? '' : (existing.specifications ?? 'N/A')) : ''
   );
   const [procurementSource, setProcurementSource] = useState<string>(
-    isInitialSurprise ? '' : (existing?.procurementSource ?? '')
+    existing ? (isInitialSurprise ? '' : (existing.procurementSource ?? 'N/A')) : ''
   );
-  const [notes, setNotes] = useState<string>(existing?.notes ?? '');
+  const [notes, setNotes] = useState<string>(existing ? (existing.notes ?? 'N/A') : '');
 
   // Image attachment state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -95,6 +96,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const [validationErrors, setValidationErrors] = useState<{ [key: string]: string }>({});
   const [touched, setTouched] = useState<{ [key: string]: boolean }>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const [isConflictError, setIsConflictError] = useState<boolean>(false);
   const [pendingOverwrite, setPendingOverwrite] = useState<ExistingWishlistSummary | null>(null);
   const [confirmedSuccess, setConfirmedSuccess] = useState<{
     item: WishlistItem;
@@ -182,9 +184,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     const basePrice = existing?.unitPrice ? existing.unitPrice.toString() : '500';
     const baseQty = existing?.quantity ?? 1;
     const baseSurprise = existing?.isSurprise ?? false;
-    const baseSpecs = existing?.specifications ?? '';
-    const baseProc = existing?.procurementSource ?? '';
-    const baseNotes = existing?.notes ?? '';
+    const baseSpecs = existing ? (existing.isSurprise ? '' : (existing.specifications ?? 'N/A')) : '';
+    const baseProc = existing ? (existing.isSurprise ? '' : (existing.procurementSource ?? 'N/A')) : '';
+    const baseNotes = existing ? (existing.notes ?? 'N/A') : '';
 
     const hasImageChanged =
       selectedFile !== null ||
@@ -303,9 +305,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     const basePrice = existing?.unitPrice ? existing.unitPrice.toString() : '500';
     const baseQty = existing?.quantity ?? 1;
     const baseSurprise = existing?.isSurprise ?? false;
-    const baseSpecs = existing?.specifications ?? '';
-    const baseProc = existing?.procurementSource ?? '';
-    const baseNotes = existing?.notes ?? '';
+    const baseSpecs = existing ? (existing.isSurprise ? '' : (existing.specifications ?? 'N/A')) : '';
+    const baseProc = existing ? (existing.isSurprise ? '' : (existing.procurementSource ?? 'N/A')) : '';
+    const baseNotes = existing ? (existing.notes ?? 'N/A') : '';
 
     setGiftName(baseGiftName);
     setUnitPrice(basePrice);
@@ -330,6 +332,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     setValidationErrors({});
     setTouched({});
     setServerError(null);
+    setIsConflictError(false);
     setConfirmedSuccess(null);
 
     // Return focus to the first form field
@@ -676,7 +679,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     confirmOverwrite = false,
     expectedWishlistId?: string,
     overrideImageUrl?: string,
-    newlyUploadedImageUrl?: string
+    newlyUploadedImageUrl?: string,
+    expectedUpdatedAt?: string,
+    expectedParticipantEditedAt?: string | null
   ): SubmitWishlistInput => {
     const trimmedGiftName = giftName.trim();
     const effectiveGiftName = isSurprise ? 'Kahit ano' : trimmedGiftName;
@@ -707,6 +712,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       agreedToRules,
       confirmOverwrite,
       expectedWishlistId,
+      expectedUpdatedAt,
+      expectedParticipantEditedAt,
       editorAcknowledgment: initialEditorAcknowledgment,
     };
   };
@@ -758,6 +765,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     if (!validateForm()) return;
 
     setServerError(null);
+    setIsConflictError(false);
     setConfirmedSuccess(null);
     setImageError(null);
 
@@ -772,6 +780,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         totalCost: existing.totalCost,
         excess: existing.excess,
         submittedAt: existing.submittedAt,
+        updatedAt: existing.versionUpdatedAt ?? existing.updatedAt ?? existing.submittedAt,
+        participantEditedAt: existing.versionEditedAt,
       });
       return;
     }
@@ -872,9 +882,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setUnitPrice(result.item.unitPrice.toString());
       setQuantity(result.item.quantity);
       setIsSurprise(result.item.isSurprise);
-      setSpecifications(result.item.specifications ?? '');
-      setProcurementSource(result.item.procurementSource ?? '');
-      setNotes(result.item.notes ?? '');
+      setSpecifications(result.item.isSurprise ? '' : (result.item.specifications ?? 'N/A'));
+      setProcurementSource(result.item.isSurprise ? '' : (result.item.procurementSource ?? 'N/A'));
+      setNotes(result.item.notes ?? 'N/A');
       setSelectedFile(null);
       setPreviewUrl(result.item.imageUrl ?? null);
       setIsExistingImage(Boolean(result.item.imageUrl));
@@ -895,6 +905,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const handleConfirmOverwrite = async () => {
     if (!pendingOverwrite || isSubmitting) return;
     setServerError(null);
+    setIsConflictError(false);
     setImageError(null);
     setIsSubmitting(true);
 
@@ -908,12 +919,14 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         return;
       }
 
-      // Optimistic Concurrency Control: pass the exact expectedWishlistId that was confirmed
+      // Optimistic Concurrency Control: pass exact expectedWishlistId + version timestamps that were confirmed
       const payload = buildPayload(
         true,
         pendingOverwrite.id,
         imageResolution.imageUrl,
-        imageResolution.newlyUploadedImageUrl
+        imageResolution.newlyUploadedImageUrl,
+        pendingOverwrite.updatedAt,
+        pendingOverwrite.participantEditedAt
       );
       const result = await submitWishlistAction(payload);
 
@@ -968,9 +981,11 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         }
 
         if (result.code === 'STALE_OVERWRITE_ATTEMPT') {
-          setServerError(
-            `⚠️ Overwrite Cancelled: ${result.message}`
-          );
+          const latestSummary = result.latestWishlist
+            ? ` Current saved wishlist: "${result.latestWishlist.giftName}" (₱${result.latestWishlist.totalCost.toLocaleString()}).`
+            : '';
+          setServerError(`${result.message}${latestSummary}`);
+          setIsConflictError(true);
           setPendingOverwrite(null);
           setIsSubmitting(false);
           return;
@@ -999,9 +1014,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setUnitPrice(result.item.unitPrice.toString());
       setQuantity(result.item.quantity);
       setIsSurprise(result.item.isSurprise);
-      setSpecifications(result.item.specifications ?? '');
-      setProcurementSource(result.item.procurementSource ?? '');
-      setNotes(result.item.notes ?? '');
+      setSpecifications(result.item.isSurprise ? '' : (result.item.specifications ?? 'N/A'));
+      setProcurementSource(result.item.isSurprise ? '' : (result.item.procurementSource ?? 'N/A'));
+      setNotes(result.item.notes ?? 'N/A');
       setSelectedFile(null);
       setPreviewUrl(result.item.imageUrl ?? null);
       setIsExistingImage(Boolean(result.item.imageUrl));
@@ -1062,8 +1077,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5" /> Live in Family Catalog
               </span>
               {existing.isLate && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-300">
-                  <Clock className="w-3 h-3 text-purple-700" /> Submitted Late
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200/80">
+                  <Clock className="w-3 h-3 text-amber-700" /> Submitted Late
                 </span>
               )}
             </div>
@@ -1086,9 +1101,21 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       {serverError && (
         <div className="bg-rose-50 border border-rose-300 rounded-2xl p-4 text-xs text-rose-900 flex items-start gap-3 animate-in fade-in">
           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <span className="font-bold text-rose-950 block">Submission Error</span>
+          <div className="space-y-2 flex-1">
+            <span className="font-bold text-rose-950 block">
+              {isConflictError ? 'Newer Wishlist Version Detected — Update Cancelled' : 'Submission Error'}
+            </span>
             <p className="leading-relaxed">{serverError}</p>
+            {isConflictError && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh Page to Load Latest</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1836,11 +1863,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   </span>
                 </div>
                 <div className="text-[11px] text-stone-500">
-                  Registered: {new Date(pendingOverwrite.submittedAt).toLocaleDateString()} at{' '}
-                  {new Date(pendingOverwrite.submittedAt).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  Registered: {formatPhilippineTimestamp(pendingOverwrite.submittedAt)}
                 </div>
               </div>
             </div>

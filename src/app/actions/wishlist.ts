@@ -118,6 +118,8 @@ export interface SubmitWishlistInput {
   agreedToRules: boolean;
   confirmOverwrite?: boolean;
   expectedWishlistId?: string; // Required when confirmOverwrite is true for Optimistic Concurrency Control (OCC)
+  expectedUpdatedAt?: string; // Expected DB updated_at token for OCC (used as fallback when participant_edited_at is absent)
+  expectedParticipantEditedAt?: string | null; // Expected DB participant_edited_at token (null if unedited) for OCC
   editorAcknowledgment?: 'self' | 'behalf';
   editorAcknowledgedAt?: string;
 }
@@ -130,6 +132,8 @@ export interface ExistingWishlistSummary {
   totalCost: number;
   excess: number;
   submittedAt: string;
+  updatedAt?: string;
+  participantEditedAt?: string | null;
 }
 
 export type SubmitWishlistResult =
@@ -514,12 +518,51 @@ export async function submitWishlistAction(
       };
     }
 
-    // Step 4: Inspect Existing Wishlist Record
-    const { data: existingWishlist, error: checkError } = await client
+    // Step 4: Inspect Existing Wishlist Record (including version timestamps for OCC)
+    interface ExistingWishlistDbRow {
+      id: string;
+      gift_name: string;
+      is_surprise: boolean;
+      specifications: string | null;
+      procurement_source: string | null;
+      image_url: string | null;
+      notes: string | null;
+      unit_price: number | string;
+      quantity: number | string;
+      total_cost: number | string;
+      excess: number | string;
+      submitted_at: string;
+      updated_at: string;
+      participant_edited_at?: string | null;
+    }
+
+    let existingWishlist: ExistingWishlistDbRow | null = null;
+    let checkError: { message: string; code?: string } | null = null;
+    let hasParticipantEditedCol = true;
+
+    const existingCheckFull = await client
       .from('wishlists')
-      .select('id, gift_name, is_surprise, specifications, procurement_source, image_url, notes, unit_price, quantity, total_cost, excess, submitted_at')
+      .select(
+        'id, gift_name, is_surprise, specifications, procurement_source, image_url, notes, unit_price, quantity, total_cost, excess, submitted_at, updated_at, participant_edited_at'
+      )
       .eq('participant_id', sanitized.participantId)
       .maybeSingle();
+
+    if (existingCheckFull.error && existingCheckFull.error.code === '42703') {
+      hasParticipantEditedCol = false;
+      const existingCheckLegacy = await client
+        .from('wishlists')
+        .select(
+          'id, gift_name, is_surprise, specifications, procurement_source, image_url, notes, unit_price, quantity, total_cost, excess, submitted_at, updated_at'
+        )
+        .eq('participant_id', sanitized.participantId)
+        .maybeSingle();
+      existingWishlist = existingCheckLegacy.data as ExistingWishlistDbRow | null;
+      checkError = existingCheckLegacy.error;
+    } else {
+      existingWishlist = existingCheckFull.data as ExistingWishlistDbRow | null;
+      checkError = existingCheckFull.error;
+    }
 
     if (checkError) {
       console.error(
@@ -579,6 +622,10 @@ export async function submitWishlistAction(
             totalCost: Number(existingWishlist.total_cost),
             excess: Number(existingWishlist.excess),
             submittedAt: existingWishlist.submitted_at,
+            updatedAt: existingWishlist.updated_at,
+            participantEditedAt: hasParticipantEditedCol
+              ? (existingWishlist.participant_edited_at ?? null)
+              : undefined,
           },
         };
       }
@@ -633,11 +680,25 @@ export async function submitWishlistAction(
         await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
         if (insertError.code === '23505') {
           // Re-fetch the freshly inserted competing record and return confirmation prompt
-          const { data: competingRecord } = await client
+          const competingFull = await client
             .from('wishlists')
-            .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at')
+            .select(
+              'id, gift_name, unit_price, quantity, total_cost, excess, submitted_at, updated_at, participant_edited_at'
+            )
             .eq('participant_id', sanitized.participantId)
             .maybeSingle();
+
+          let competingRecord = competingFull.data as ExistingWishlistDbRow | null;
+          let competingHasEditedCol = true;
+          if (competingFull.error && competingFull.error.code === '42703') {
+            competingHasEditedCol = false;
+            const competingLegacy = await client
+              .from('wishlists')
+              .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at, updated_at')
+              .eq('participant_id', sanitized.participantId)
+              .maybeSingle();
+            competingRecord = competingLegacy.data as ExistingWishlistDbRow | null;
+          }
 
           return {
             success: false,
@@ -652,6 +713,10 @@ export async function submitWishlistAction(
                   totalCost: Number(competingRecord.total_cost),
                   excess: Number(competingRecord.excess),
                   submittedAt: competingRecord.submitted_at,
+                  updatedAt: competingRecord.updated_at,
+                  participantEditedAt: competingHasEditedCol
+                    ? (competingRecord.participant_edited_at ?? null)
+                    : undefined,
                 }
               : {
                   id: '',
@@ -661,6 +726,7 @@ export async function submitWishlistAction(
                   totalCost: 0,
                   excess: 0,
                   submittedAt: now,
+                  updatedAt: now,
                 },
           };
         }
@@ -702,6 +768,8 @@ export async function submitWishlistAction(
           status: 'approved',
           submittedAt: insertedRecord.submitted_at,
           updatedAt: insertedRecord.submitted_at,
+          versionUpdatedAt: insertedRecord.updated_at,
+          versionEditedAt: hasParticipantEditedCol ? null : undefined,
           isLate: isSubmissionLate(insertedRecord.submitted_at),
           isEdited: false,
           isLateEdit: false,
@@ -723,6 +791,34 @@ export async function submitWishlistAction(
       };
     }
 
+    const hasExpectedEditedToken = input.expectedParticipantEditedAt !== undefined;
+    const expectedUpdatedAt =
+      typeof input.expectedUpdatedAt === 'string' && input.expectedUpdatedAt.trim().length > 0
+        ? input.expectedUpdatedAt.trim()
+        : undefined;
+
+    if (!hasExpectedEditedToken && !expectedUpdatedAt) {
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
+      return {
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Missing wishlist version timestamp for confirmed overwrite. Please refresh and try again.',
+      };
+    }
+
+    // Guarantee monotonically advancing edit timestamp even for back-to-back updates in the same ms
+    let nextEditTimestamp = now;
+    const referenceTimestamp =
+      (typeof input.expectedParticipantEditedAt === 'string' && input.expectedParticipantEditedAt) ||
+      expectedUpdatedAt;
+    if (referenceTimestamp) {
+      const refMs = Date.parse(referenceTimestamp);
+      const nowMs = Date.parse(now);
+      if (!Number.isNaN(refMs) && !Number.isNaN(nowMs) && nowMs <= refMs) {
+        nextEditTimestamp = new Date(refMs + 1).toISOString();
+      }
+    }
+
     // IMPORTANT: Preserve original submission timestamp when an existing wishlist is edited.
     // If an on-time wishlist is edited after the deadline, do not classify it as late.
     // Set dedicated `participant_edited_at` so organizer-only note updates never trigger EDITED.
@@ -736,7 +832,7 @@ export async function submitWishlistAction(
       image_url: finalImageUrl,
       notes: finalNotes,
       status: 'approved',
-      updated_at: now,
+      updated_at: nextEditTimestamp,
     };
 
     const ackUpdateFields = resolvedAcknowledgment
@@ -749,29 +845,79 @@ export async function submitWishlistAction(
     const recordToUpdate = {
       ...baseUpdateRecord,
       ...ackUpdateFields,
-      participant_edited_at: now,
+      participant_edited_at: nextEditTimestamp,
     };
 
-    const updateSelectCols =
+    const updateSelectColsBase =
       'id, participant_id, gift_name, unit_price, quantity, total_cost, excess, is_surprise, specifications, procurement_source, image_url, notes, status, submitted_at, updated_at';
+    const updateSelectColsWithEdited = `${updateSelectColsBase}, participant_edited_at`;
 
-    // Atomic conditional update: matches BOTH participant_id AND the specific expected id
-    let { data: updatedRecord, error: updateError } = await client
-      .from('wishlists')
-      .update(recordToUpdate)
-      .eq('participant_id', sanitized.participantId)
-      .eq('id', input.expectedWishlistId)
-      .select(updateSelectCols)
-      .maybeSingle();
+    interface UpdatedWishlistDbRow {
+      id: string;
+      participant_id: string;
+      gift_name: string;
+      unit_price: number | string;
+      quantity: number | string;
+      total_cost: number | string;
+      excess: number | string;
+      is_surprise: boolean;
+      specifications: string | null;
+      procurement_source: string | null;
+      image_url: string | null;
+      notes: string | null;
+      status: string;
+      submitted_at: string;
+      updated_at: string;
+      participant_edited_at?: string | null;
+    }
 
-    // Safe fallback if `participant_edited_at` migration has not yet been applied
-    if (updateError && updateError.code === '42703') {
+    // Atomic conditional update: matches participant_id, expectedWishlistId, AND version timestamp.
+    // Uses `participant_edited_at` when available (immune to organizer-only note edits) with `updated_at` fallback.
+    let updatedRecord: UpdatedWishlistDbRow | null = null;
+    let updateError: { message: string; code?: string } | null = null;
+    let usedParticipantEditedOcc = false;
+
+    if (hasParticipantEditedCol) {
+      usedParticipantEditedOcc = true;
+      let primaryQuery = client
+        .from('wishlists')
+        .update(recordToUpdate)
+        .eq('participant_id', sanitized.participantId)
+        .eq('id', input.expectedWishlistId);
+
+      if (hasExpectedEditedToken) {
+        primaryQuery =
+          input.expectedParticipantEditedAt === null
+            ? primaryQuery.is('participant_edited_at', null)
+            : primaryQuery.eq('participant_edited_at', input.expectedParticipantEditedAt!);
+      } else if (expectedUpdatedAt) {
+        primaryQuery = primaryQuery.eq('updated_at', expectedUpdatedAt);
+      }
+
+      const primaryRes = await primaryQuery.select(updateSelectColsWithEdited).maybeSingle();
+      updatedRecord = primaryRes.data as UpdatedWishlistDbRow | null;
+      updateError = primaryRes.error;
+    }
+
+    // Safe fallback if `participant_edited_at` (or `editor_acknowledgment`) migration has not yet been applied
+    if (!hasParticipantEditedCol || (updateError && updateError.code === '42703')) {
+      usedParticipantEditedOcc = false;
+      if (!expectedUpdatedAt) {
+        await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
+        return {
+          success: false,
+          code: 'VALIDATION_ERROR',
+          message: 'Missing wishlist version timestamp for confirmed overwrite. Please refresh and try again.',
+        };
+      }
+
       const retryWithAck = await client
         .from('wishlists')
         .update({ ...baseUpdateRecord, ...ackUpdateFields })
         .eq('participant_id', sanitized.participantId)
         .eq('id', input.expectedWishlistId)
-        .select(updateSelectCols)
+        .eq('updated_at', expectedUpdatedAt)
+        .select(updateSelectColsBase)
         .maybeSingle();
 
       if (retryWithAck.error && retryWithAck.error.code === '42703' && resolvedAcknowledgment) {
@@ -780,12 +926,13 @@ export async function submitWishlistAction(
           .update(baseUpdateRecord)
           .eq('participant_id', sanitized.participantId)
           .eq('id', input.expectedWishlistId)
-          .select(updateSelectCols)
+          .eq('updated_at', expectedUpdatedAt)
+          .select(updateSelectColsBase)
           .maybeSingle();
-        updatedRecord = retryBase.data;
+        updatedRecord = retryBase.data as UpdatedWishlistDbRow | null;
         updateError = retryBase.error;
       } else {
-        updatedRecord = retryWithAck.data;
+        updatedRecord = retryWithAck.data as UpdatedWishlistDbRow | null;
         updateError = retryWithAck.error;
       }
     }
@@ -800,20 +947,35 @@ export async function submitWishlistAction(
       };
     }
 
-    // Stale Overwrite Detection: If 0 rows were updated, the record changed concurrently
+    // Stale Overwrite Detection: If 0 rows were updated, the record was modified or removed concurrently.
     if (!updatedRecord) {
       await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
-      const { data: latestRecord } = await client
+      const latestFull = await client
         .from('wishlists')
-        .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at')
+        .select(
+          'id, gift_name, unit_price, quantity, total_cost, excess, submitted_at, updated_at, participant_edited_at'
+        )
         .eq('participant_id', sanitized.participantId)
         .maybeSingle();
+
+      let latestRecord = latestFull.data as ExistingWishlistDbRow | null;
+      let latestHasEditedCol = true;
+      if (latestFull.error && latestFull.error.code === '42703') {
+        latestHasEditedCol = false;
+        const latestLegacy = await client
+          .from('wishlists')
+          .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at, updated_at')
+          .eq('participant_id', sanitized.participantId)
+          .maybeSingle();
+        latestRecord = latestLegacy.data as ExistingWishlistDbRow | null;
+      }
 
       return {
         success: false,
         code: 'STALE_OVERWRITE_ATTEMPT',
-        message:
-          'The wishlist was updated by another submission while you were confirming. Please review the updated version before replacing.',
+        message: latestRecord
+          ? 'This wishlist was updated elsewhere while you were editing. Your changes were not saved so the newer version would not be overwritten. Please refresh the page to review the latest wishlist before making changes.'
+          : 'This wishlist was removed or changed while you were editing. Please refresh the page before submitting again.',
         latestWishlist: latestRecord
           ? {
               id: latestRecord.id,
@@ -823,6 +985,10 @@ export async function submitWishlistAction(
               totalCost: Number(latestRecord.total_cost),
               excess: Number(latestRecord.excess),
               submittedAt: latestRecord.submitted_at,
+              updatedAt: latestRecord.updated_at,
+              participantEditedAt: latestHasEditedCol
+                ? (latestRecord.participant_edited_at ?? null)
+                : undefined,
             }
           : undefined,
       };
@@ -847,6 +1013,9 @@ export async function submitWishlistAction(
       });
     }
 
+    const returnedEditedAt =
+      updatedRecord.participant_edited_at ?? nextEditTimestamp;
+
     return {
       success: true,
       item: {
@@ -864,10 +1033,14 @@ export async function submitWishlistAction(
         notes: updatedRecord.notes || undefined,
         status: 'approved',
         submittedAt: updatedRecord.submitted_at,
-        updatedAt: now,
+        updatedAt: returnedEditedAt,
+        versionUpdatedAt: updatedRecord.updated_at,
+        versionEditedAt: usedParticipantEditedOcc
+          ? (updatedRecord.participant_edited_at ?? nextEditTimestamp)
+          : undefined,
         isLate: isSubmissionLate(updatedRecord.submitted_at),
         isEdited: true,
-        isLateEdit: isSubmissionLate(now),
+        isLateEdit: isSubmissionLate(returnedEditedAt),
         editorAcknowledgment: resolvedAcknowledgment,
         editorAcknowledgedAt: resolvedAcknowledgedAt,
       },

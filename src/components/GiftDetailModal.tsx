@@ -3,6 +3,7 @@
 import React from 'react';
 import { X, ExternalLink, AlertCircle, CheckCircle2, Store, Tag, Sparkles, Gift } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
+import { formatPhilippineTimestamp } from '../lib/constants/deadline';
 
 interface GiftDetailModalProps {
   isOpen: boolean;
@@ -37,7 +38,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                 {participant.groupName}
               </span>
               {item.isLate ? (
-                <span className="bg-purple-900/60 text-purple-200 text-xs px-2.5 py-0.5 rounded-full border border-purple-400/40 font-semibold truncate shrink-0">
+                <span className="bg-amber-500/25 text-amber-200 text-xs px-2.5 py-0.5 rounded-full border border-amber-400/40 font-semibold truncate shrink-0">
                   Submitted Late
                 </span>
               ) : (
@@ -207,13 +208,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                 <div>
                   <span>Submitted: </span>
                   <span className="font-medium text-stone-700">
-                    {new Date(item.submittedAt).toLocaleDateString('en-US', {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
+                    {formatPhilippineTimestamp(item.submittedAt)}
                   </span>
                   {item.isLate ? (
                     <span className="text-amber-700 font-semibold ml-1.5">(Submitted after deadline)</span>
@@ -225,13 +220,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                   <div>
                     <span>Last edited: </span>
                     <span className="font-medium text-stone-700">
-                      {new Date(item.updatedAt).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}
+                      {formatPhilippineTimestamp(item.updatedAt)}
                     </span>
                     {item.isLateEdit && (
                       <span className="text-amber-700 font-semibold ml-1.5">(Edited after deadline)</span>

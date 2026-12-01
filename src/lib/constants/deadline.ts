@@ -123,3 +123,25 @@ export function getParticipantSubmissionTiming(
   const isPassed = now.getTime() > new Date(SUBMISSION_DEADLINE_ISO).getTime();
   return isPassed ? 'overdue' : 'waiting';
 }
+
+/**
+ * Formats an ISO timestamp consistently in Philippine Time (Asia/Manila, UTC+8).
+ * Returns '—' when null, undefined, or invalid.
+ */
+export function formatPhilippineTimestamp(iso?: string | null): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(parsed) + ' PHT'
+  );
+}

@@ -36,6 +36,10 @@ export interface WishlistItem {
   status: WishlistStatus;
   submittedAt: string;
   updatedAt?: string;
+  /** Raw database updated_at token for Optimistic Concurrency Control (OCC). */
+  versionUpdatedAt?: string;
+  /** Raw database participant_edited_at token (null if unedited, string if edited) for OCC. */
+  versionEditedAt?: string | null;
   rejectionReason?: string;
   isLate?: boolean;
   isEdited?: boolean;

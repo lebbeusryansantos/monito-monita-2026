@@ -152,6 +152,8 @@ export function mapDatabaseToUI(
       status: 'approved',
       submittedAt,
       updatedAt,
+      versionUpdatedAt: rawUpdatedAt || submittedAt,
+      versionEditedAt: hasParticipantEditedCol ? (row.participant_edited_at ?? null) : undefined,
       isLate,
       isEdited,
       isLateEdit,

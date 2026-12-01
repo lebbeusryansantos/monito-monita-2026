@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { Participant } from '../types';
-import { SUBMISSION_DEADLINE_ISO } from '../lib/constants/deadline';
+import { SUBMISSION_DEADLINE_ISO, formatPhilippineTimestamp } from '../lib/constants/deadline';
 import {
   loginOrganizerAction,
   logoutOrganizerAction,
@@ -68,6 +68,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   const [rejectingParticipantId, setRejectingParticipantId] = useState<string | null>(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState<string>('');
   const [searchFilter, setSearchFilter] = useState<string>('');
+  const [groupFilter, setGroupFilter] = useState<string>('all');
 
   // Live confidential records from server-side query
   const [auditRecords, setAuditRecords] = useState<OrganizerAuditRecord[]>([]);
@@ -245,6 +246,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   // Handle Note Save (Friendly guidance)
   const handleConfirmSaveNote = async (participantId: string) => {
     const noteText = rejectionReasonInput.trim() || 'Please check specifications, pricing, or product link.';
+    const previousNote = auditRecords.find((r) => r.participantId === participantId)?.wishlist?.organizerNote;
+    setActionNotice(null);
 
     // Optimistic UI update
     setAuditRecords((prev) =>
@@ -262,20 +265,57 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
     // Persist via protected Server Action if not in mock fallback
     if (!isMockFallback) {
-      const res = await saveOrganizerNoteAction({
-        participantId,
-        note: noteText,
-      });
+      try {
+        const res = await saveOrganizerNoteAction({
+          participantId,
+          note: noteText,
+        });
 
-      if (!res.success && res.code === 'UNAUTHORIZED') {
-        setIsAuthenticated(false);
-        setAuthError('Session expired. Please unlock again to save changes.');
+        if (!res.success && res.code !== 'UNCONFIGURED') {
+          // Roll back optimistic state on persistence failure
+          setAuditRecords((prev) =>
+            prev.map((r) =>
+              r.participantId === participantId && r.wishlist
+                ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
+                : r
+            )
+          );
+          if (previousNote) {
+            onRejectWishlist(participantId, previousNote);
+          } else {
+            onApproveWishlist(participantId);
+          }
+
+          if (res.code === 'UNAUTHORIZED') {
+            setIsAuthenticated(false);
+            setAuthError('Session expired. Please unlock again to save changes.');
+          } else {
+            setActionNotice(`Could not save organizer note: ${res.message}`);
+          }
+        }
+      } catch {
+        setAuditRecords((prev) =>
+          prev.map((r) =>
+            r.participantId === participantId && r.wishlist
+              ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
+              : r
+          )
+        );
+        if (previousNote) {
+          onRejectWishlist(participantId, previousNote);
+        } else {
+          onApproveWishlist(participantId);
+        }
+        setActionNotice('Could not save organizer note due to a network or server error. Changes were reverted.');
       }
     }
   };
 
   // Handle Clear Note
   const handleClearNote = async (participantId: string) => {
+    const previousNote = auditRecords.find((r) => r.participantId === participantId)?.wishlist?.organizerNote;
+    setActionNotice(null);
+
     // Optimistic UI update
     setAuditRecords((prev) =>
       prev.map((r) =>
@@ -290,14 +330,44 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
     // Persist via protected Server Action if not in mock fallback
     if (!isMockFallback) {
-      const res = await saveOrganizerNoteAction({
-        participantId,
-        note: null,
-      });
+      try {
+        const res = await saveOrganizerNoteAction({
+          participantId,
+          note: null,
+        });
 
-      if (!res.success && res.code === 'UNAUTHORIZED') {
-        setIsAuthenticated(false);
-        setAuthError('Session expired. Please unlock again to save changes.');
+        if (!res.success && res.code !== 'UNCONFIGURED') {
+          // Roll back optimistic state on persistence failure
+          setAuditRecords((prev) =>
+            prev.map((r) =>
+              r.participantId === participantId && r.wishlist
+                ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
+                : r
+            )
+          );
+          if (previousNote) {
+            onRejectWishlist(participantId, previousNote);
+          }
+
+          if (res.code === 'UNAUTHORIZED') {
+            setIsAuthenticated(false);
+            setAuthError('Session expired. Please unlock again to save changes.');
+          } else {
+            setActionNotice(`Could not clear organizer note: ${res.message}`);
+          }
+        }
+      } catch {
+        setAuditRecords((prev) =>
+          prev.map((r) =>
+            r.participantId === participantId && r.wishlist
+              ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
+              : r
+          )
+        );
+        if (previousNote) {
+          onRejectWishlist(participantId, previousNote);
+        }
+        setActionNotice('Could not clear organizer note due to a network or server error. Changes were reverted.');
       }
     }
   };
@@ -379,8 +449,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     const nextStatus = currentStatus === true ? false : currentStatus === false ? null : true;
 
     const currentRecord = auditRecords.find((r) => r.participantId === participantId);
-    const pickedBy = currentRecord?.fulfillment?.pickedBy || '';
-    const notes = currentRecord?.fulfillment?.notes;
+    const previousFulfillment = currentRecord?.fulfillment;
+    const pickedBy = previousFulfillment?.pickedBy || '';
+    const notes = previousFulfillment?.notes;
+    setActionNotice(null);
 
     // Optimistic UI update
     setAuditRecords((prev) =>
@@ -405,16 +477,46 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
     // Persist via protected Server Action
     if (!isMockFallback) {
-      const res = await updateFulfillmentAction({
-        participantId,
-        grantedOnTheDay: nextStatus,
-        pickedBy,
-        notes,
-      });
+      try {
+        const res = await updateFulfillmentAction({
+          participantId,
+          grantedOnTheDay: nextStatus,
+          pickedBy,
+          notes,
+        });
 
-      if (!res.success && res.code === 'UNAUTHORIZED') {
-        setIsAuthenticated(false);
-        setAuthError('Session expired. Please unlock again to save changes.');
+        if (!res.success && res.code !== 'UNCONFIGURED') {
+          // Roll back optimistic state on failure
+          setAuditRecords((prev) =>
+            prev.map((r) =>
+              r.participantId === participantId
+                ? { ...r, fulfillment: previousFulfillment }
+                : r
+            )
+          );
+          if (currentStatus !== null) {
+            onToggleFulfillment(participantId, currentStatus);
+          }
+
+          if (res.code === 'UNAUTHORIZED') {
+            setIsAuthenticated(false);
+            setAuthError('Session expired. Please unlock again to save changes.');
+          } else {
+            setActionNotice(`Could not update fulfillment status: ${res.message}`);
+          }
+        }
+      } catch {
+        setAuditRecords((prev) =>
+          prev.map((r) =>
+            r.participantId === participantId
+              ? { ...r, fulfillment: previousFulfillment }
+              : r
+          )
+        );
+        if (currentStatus !== null) {
+          onToggleFulfillment(participantId, currentStatus);
+        }
+        setActionNotice('Could not update fulfillment status due to a network or server error. Changes were reverted.');
       }
     }
   };
@@ -652,6 +754,26 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
   // Active records: prioritize live audit records, fallback to props roster
   const displayRecords = auditRecords.length > 0 ? auditRecords : buildFallbackRecords();
+
+  // Ordered unique family groups for roster dropdown filtering
+  const rosterGroups: { id: string; name: string }[] = [];
+  const seenGroupIds = new Set<string>();
+  displayRecords.forEach((r) => {
+    if (!seenGroupIds.has(r.groupId)) {
+      seenGroupIds.add(r.groupId);
+      rosterGroups.push({ id: r.groupId, name: r.groupName });
+    }
+  });
+
+  const filteredRosterRecords = displayRecords.filter((p) => {
+    const matchesGroup = groupFilter === 'all' || p.groupId === groupFilter;
+    const query = searchFilter.trim().toLowerCase();
+    const matchesSearch =
+      !query ||
+      p.name.toLowerCase().includes(query) ||
+      p.groupName.toLowerCase().includes(query);
+    return matchesGroup && matchesSearch;
+  });
 
   const submittedRecords = displayRecords.filter((r) => !!r.wishlist);
   const noSubmissionRecords = displayRecords.filter((r) => !r.wishlist);
@@ -933,30 +1055,42 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         <div className="bg-white rounded-2xl shadow-xs border border-[#e5ded3] overflow-hidden">
           <div className="p-3.5 sm:p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-sm sm:text-base font-bold text-stone-900">
-              Master Participant Roster ({displayRecords.length} Total)
+              Master Participant Roster (
+              {filteredRosterRecords.length === displayRecords.length
+                ? `${displayRecords.length} Total`
+                : `${filteredRosterRecords.length} of ${displayRecords.length}`}
+              )
             </h2>
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Filter roster..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs"
-              />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <select
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                aria-label="Filter roster by family group"
+                className="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-700 font-medium cursor-pointer"
+              >
+                <option value="all">All Family Groups</option>
+                {rosterGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchFilter}
+                  onChange={(e) => setSearchFilter(e.target.value)}
+                  placeholder="Filter roster..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs"
+                />
+              </div>
             </div>
           </div>
 
           {/* Mobile Roster Cards View (< md) - Zero buttons off-screen */}
           <div className="md:hidden divide-y divide-stone-100">
-            {displayRecords
-              .filter(
-                (p) =>
-                  !searchFilter ||
-                  p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-                  p.groupName.toLowerCase().includes(searchFilter.toLowerCase())
-              )
-              .map((p, idx) => {
+            {filteredRosterRecords.map((p, idx) => {
                 const item = p.wishlist;
                 return (
                   <div key={p.participantId} className="p-4 space-y-3">
@@ -976,8 +1110,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                 Live
                               </span>
                               {item.isLate ? (
-                                <span className="text-purple-900 bg-purple-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-purple-300 inline-flex items-center gap-0.5">
-                                  <Clock className="w-2.5 h-2.5 text-purple-700" /> Late
+                                <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80 inline-flex items-center gap-0.5">
+                                  <Clock className="w-2.5 h-2.5 text-amber-700" /> Late
                                 </span>
                               ) : (
                                 <span className="text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-0.5">
@@ -987,7 +1121,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                             </div>
                             {item.submittedAt && (
                               <span className="text-[9px] text-stone-400 block">
-                                {new Date(item.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} at {new Date(item.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                {formatPhilippineTimestamp(item.submittedAt)}
                               </span>
                             )}
                           </div>
@@ -1070,7 +1204,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                               : '✓ Someone acknowledged editing on behalf'}
                             {item.editorAcknowledgedAt && (
                               <span className="block text-[9px] text-stone-500">
-                                {new Date(item.editorAcknowledgedAt).toLocaleDateString()}
+                                {formatPhilippineTimestamp(item.editorAcknowledgedAt)}
                               </span>
                             )}
                           </div>
@@ -1147,14 +1281,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {displayRecords
-                  .filter(
-                    (p) =>
-                      !searchFilter ||
-                      p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-                      p.groupName.toLowerCase().includes(searchFilter.toLowerCase())
-                  )
-                  .map((p, idx) => {
+                {filteredRosterRecords.map((p, idx) => {
                     const item = p.wishlist;
                     return (
                       <tr key={p.participantId} className="hover:bg-stone-50 transition-colors">
@@ -1213,8 +1340,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                   Live in Catalog
                                 </span>
                                 {item.isLate ? (
-                                  <span className="text-purple-900 bg-purple-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-purple-300 inline-flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-purple-700" />
+                                  <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80 inline-flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-amber-700" />
                                     <span>Late</span>
                                   </span>
                                 ) : (
@@ -1226,7 +1353,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                               </div>
                               {item.submittedAt && (
                                 <span className="text-[10px] text-stone-500 block">
-                                  Submitted: {new Date(item.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} at {new Date(item.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  Submitted: {formatPhilippineTimestamp(item.submittedAt)}
                                 </span>
                               )}
                               {item.editorAcknowledgment && (
@@ -1246,7 +1373,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                   </span>
                                   {item.editorAcknowledgedAt && (
                                     <span className="block text-[9px] opacity-75">
-                                      {new Date(item.editorAcknowledgedAt).toLocaleDateString()}
+                                      {formatPhilippineTimestamp(item.editorAcknowledgedAt)}
                                     </span>
                                   )}
                                 </div>
