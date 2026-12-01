@@ -18,7 +18,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: 'Monito Monita 2026 | Family Gift Exchange',
   description:
-    'Official wishlist management platform for the annual family Christmas Monito Monita. Verified PIN submissions, organizer approval, and ₱500 budget tracking.',
+    'Official wishlist management platform for the annual family Christmas Monito Monita. Single-choice wishlists, ₱500 budget tracking, and December 20, 2026 submission deadline.',
 };
 
 export default function RootLayout({

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { UserCheck } from 'lucide-react';
 import { Navbar } from './Navbar';
 import { FamilyCatalog } from './FamilyCatalog';
@@ -47,15 +47,41 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Compute counts
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
 
-  // Restore selected participant from URL query param (?participant=) or sessionStorage on mount
+  // Guard so URL navigation triggers (e.g. ?tab=submit from /rules) only run once on arrival
+  const hasHandledInitialRouteRef = useRef<boolean>(false);
+
+  // Restore selected participant from URL query param (?participant=) or sessionStorage on mount,
+  // and handle navigation intents such as ?tab=submit (or legacy ?participant=choose) from /rules.
   useEffect(() => {
     try {
-      const searchParam = new URLSearchParams(window.location.search).get('participant');
-      const savedId = searchParam || sessionStorage.getItem('mm_selected_participant_id');
-      if (savedId) {
-        const found = participants.find((p) => p.id === savedId);
+      const url = new URL(window.location.href);
+      const tabParam = url.searchParams.get('tab');
+      const rawParticipantParam = url.searchParams.get('participant');
+
+      // Never treat the special 'choose' keyword as a participant ID
+      const isSubmitIntent = tabParam === 'submit' || rawParticipantParam === 'choose';
+      const explicitParticipantId =
+        rawParticipantParam && rawParticipantParam !== 'choose' ? rawParticipantParam : null;
+
+      const savedId = explicitParticipantId || sessionStorage.getItem('mm_selected_participant_id');
+      const found = savedId ? participants.find((p) => p.id === savedId) : undefined;
+      if (found) {
+        setCurrentParticipant(found);
+      }
+
+      if (isSubmitIntent && !hasHandledInitialRouteRef.current) {
+        hasHandledInitialRouteRef.current = true;
+        // Clear transient trigger parameters so refreshes/tab switches do not re-trigger
+        url.searchParams.delete('tab');
+        if (rawParticipantParam === 'choose') {
+          url.searchParams.delete('participant');
+        }
+        window.history.replaceState({}, '', url.toString());
+
+        setActiveTab('submit');
         if (found) {
-          setCurrentParticipant(found);
+          // Preserve existing identity confirmation gate before opening edit/submit form
+          setConfirmingParticipant(found);
         }
       }
     } catch {

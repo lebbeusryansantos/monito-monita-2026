@@ -1,69 +1,67 @@
 # Monito Monita 2026
 
-A modern, mobile-responsive family gift-exchange management website for the annual Christmas Monito Monita. It replaces the previous Google Sheets workflow with structured wishlist submissions, private PIN-based identity verification, organizer approval pipelines, and automated budget excess calculations, while preserving the traditional physical name-draw ceremony.
+A modern, mobile-responsive family gift-exchange management website for the annual Christmas Monito Monita. It replaces the previous Google Sheets workflow with structured single-choice wishlist submissions, family honor-system identity confirmation, automated ₱500 budget excess estimates, and organizer audit/export tools, while preserving the traditional physical name-draw ceremony.
 
 ---
 
 ## 1. Project Purpose
 
-To provide a secure, organized, and delightful wishlist management platform for the family holiday gift exchange. The application ensures data integrity, eliminates spreadsheet formula accidents, and provides an organizer moderation workflow before wishlists are published to the entire family.
+To provide a reliable, organized, and easy-to-use wishlist management platform for the family holiday gift exchange. The application prevents spreadsheet formula mistakes, keeps private Revelation Day tracking sequestered to organizers, and makes everyone's submitted wishlists immediately viewable in one family catalog.
 
 ---
 
 ## 2. Participant & Organizer Roles
 
 - **Organizer**:
-  - Registers and manages participant rosters and family groups.
-  - Generates and resets private participant PINs.
-  - Reviews, approves, or rejects submitted and edited wishlists.
-  - Configures event timelines (submission deadlines, freeze dates).
-  - Tracks confidential Revelation Day fulfillment ("Granted" status and "Picked By" donor assignment).
+  - Authenticates into the passphrase-protected Organizer Control Center (signed HttpOnly session cookie).
+  - Monitors submissions, submission timing (`On Time` / `Late`), and participant edit acknowledgments across the 29-member roster.
+  - Adds or clears private organizer notes and can force-delete erroneous wishlists when needed.
+  - Tracks confidential Revelation Day fulfillment ("Granted on Dec 25" status and "Picked By" donor assignment).
+  - Generates official image-free PDF and 4-worksheet Excel reports.
 - **Participant**:
-  - Selects their pre-registered name from their family group.
-  - Authenticates securely using an organizer-assigned private PIN.
-  - Submits or edits their single active gift request.
-  - Browses the public catalog of organizer-approved family wishlists.
+  - Selects their pre-registered name from the 29-member roster (no participant PIN or password required) and confirms whether they are submitting/editing for themselves or on another member's behalf.
+  - Submits or edits their single active gift request (or chooses the **Kahit Ano** option).
+  - Browses the public family wishlist catalog and the dedicated `/rules` Rulebook page.
 
 ---
 
-## 3. Confirmed Business Rules
+## 3. Official 2026 Business Rules
 
 ### A. Identity & Access
-- **Pre-Registered Roster**: Participants cannot self-register arbitrary names; all profiles are established by the organizer.
-- **PIN Authentication**: Participants must enter their private organizer-assigned PIN before submitting or editing a wishlist.
-- **Fulfillment Secrecy**: Audit fields ("Granted on the Day Itself" and "Picked By") are visible **only** to organizers.
+- **Pre-Registered Roster**: 29 pre-registered participants across 11 family groups. Participants cannot self-register arbitrary names.
+- **Honor-System Identity Confirmation**: No participant PIN is required. Before entering the submission or edit form, the user confirms whether they are the participant or assisting on the participant's behalf.
+- **Fulfillment Secrecy**: Organizer notes, edit acknowledgments, and Revelation Day audit fields ("Granted on Dec 25" and "Picked By") are strictly private to authenticated organizers.
 
 ### B. Wishlist Constraints
-- **Single Active Request**: Each participant is limited to exactly one (1) active gift request.
-- **Required Fields**: Gift Name and Unit Price are mandatory. (Optional: notes/specs, purchase link, product image).
-- **Surprise Clause**: Participants may specify "Surprise / Kahit ano" (with optional category or preference notes).
+- **One Gift Option Only**: Each participant is limited to exactly one (1) active gift request (not three choices).
+- **Required Fields**: Gift Name, Specifications, Procurement Source, Unit Price, Quantity, and **Step 6: Any other requests?** (mandatory for everyone; enter `N/A` if none), plus an optional gift photo (JPG/PNG, max 5 MB).
+- **Kahit Ano Option**: Fixed at ₱500.00 subsidized budget and quantity `1` (₱0 excess), with price/quantity inputs disabled. Step 6 Additional Requests remains required (`N/A` if none).
 
 ### C. Fiscal Policy & Calculations
-- **Budget Cap**: ₱500.00 subsidized baseline per gift.
-- **Total Cost Calculation**: `Total Cost = Unit Price × Quantity` (Quantity defaults to 1).
-- **Excess Liability**: `Excess = max(0, Total Cost - ₱500)`.
-- **Payment Responsibility**: If `Total Cost > ₱500`, the requestor shoulders and reimburses the excess directly to the buyer.
-- **Validation**: Missing or non-numeric prices must be flagged as validation errors, never defaulted to ₱0.
+- **Budget Cap**: ₱500.00 subsidized budget per participant.
+- **Estimated Total Cost**: `Total Cost = Unit Price × Quantity` (Quantity: 1–10).
+- **Estimated Excess**: `Excess = max(0, Total Cost - ₱500)` computed per participant.
+- **Vouchers, Discounts & Receipt Settlement**: Website values are estimates. The final purchase receipt after applicable vouchers or discounts is the official reference for any excess payable by the receiver.
+- **Validation**: Missing or non-numeric prices are rejected by both client and server validation, never silently converted to ₱0.
 
-### D. Moderation & Visibility
-- **Approval Gate**: All new submissions and subsequent edits require organizer approval. New submissions remain `Pending` and invisible until approved.
-- **Version Continuity on Edits**: When an already-approved wishlist is revised, the previously approved version remains publicly visible to the family catalog until the organizer approves the new revision.
-- **Family Catalog**: Anyone with the family link can view all `Approved` wishlists. Unapproved drafts, rejected requests, and pending initial submissions remain strictly private.
-- **Resubmission Flow**: If a request is rejected, the participant is informed and can revise and resubmit.
+### D. Catalog Visibility, Edits & Late Submissions
+- **Immediate Publishing**: Confirmed wishlists publish immediately to the public family catalog.
+- **Editing**: Editing replaces the active wishlist, preserves the original `submitted_at` timestamp, and displays a subtle `EDITED` badge.
+- **Late Submissions**: Submissions made after the deadline are still accepted and displayed with a subtle `LATE` badge. Editing an originally on-time wishlist after the deadline marks it `EDITED` without reclassifying it as `LATE`.
 
 ### E. Name-Draw Process
-- **Traditional In-Person Draw**: Matching is performed physically (drawing lots from a bowl with self-redraw rules and intra-family unit swaps allowed). Digital secret matching is out of scope.
+- **Traditional In-Person Draw**: Matching is performed physically. Digital secret matching is out of scope.
 
 ---
 
-## 4. Planning Assumptions vs. Configurable Parameters
+## 4. Official 2026 Event Schedule & Parameters
 
-| Parameter | Baseline Planning Assumption | Production Requirement |
+| Parameter | Official 2026 Rule | Notes |
 | :--- | :--- | :--- |
-| **Submission Freeze** | December 24 @ 11:59 PM | Configurable date/time set by organizer |
-| **Revelation Day** | December 25 | Configurable event date |
-| **Post-Freeze Edits** | Hard lockout; no participant edits | Organizer override capability |
-| **Family Groups** | 10 groups inherited from 2025 | Organizer-editable groupings |
+| **Submission Deadline** | Sunday, December 20, 2026 @ 11:59 PM PHT | Live countdown on homepage; no hard lockout |
+| **Late Submissions** | Accepted after deadline | Marked with a subtle `LATE` indicator |
+| **Revelation Day** | December 25, 2026 | Give three (3) clues before revealing your pick |
+| **Family Roster** | 11 family groups / 29 participants | Pre-registered official family roster |
 
 ---
 
@@ -76,20 +74,7 @@ To provide a secure, organized, and delightful wishlist management platform for 
 
 ---
 
-## 6. Remaining Decisions & Recommended Defaults
-
-| # | Decision Item | Recommended Default | Resolution Target |
-| :-: | :--- | :--- | :--- |
-| **1** | **Post-Deadline Edits** | Hard lockout after the freeze date. Participants cannot edit directly; organizers can reopen an item or make authorized corrections. | Phase 1 (Schema & State Machine) |
-| **2** | **PIN Reset Protocol** | Organizers can trigger a PIN reset (generating a new random PIN) without ever viewing existing participant PINs in plain text. | Phase 1 (Auth Architecture) |
-| **3** | **Family Group Schema** | Retain the 2025 group structure (Mandaluyong, Laguna, Condo, etc.) as default seeds, with organizer editing capabilities. | Phase 1 (Database Seeding) |
-| **4** | **Rejection Feedback** | When rejecting a submission, organizer may optionally include a brief rejection reason (e.g., "broken link", "missing size specification"). | Phase 2 (Organizer Review UI) |
-| **5** | **Photo Storage Limits** | Client-side image compression (max 1–2 MB WebP/JPEG) prior to Supabase Storage upload. | Phase 2 (Wishlist Form UI) |
-| **6** | **Live Reveal Tooling** | Retain digital reveal order assistance (e.g., randomized presentation sequence / wheel) as an optional organizer feature for Revelation Day. | Phase 3 (Event Day Mode) |
-
----
-
-## 7. Getting Started & Development
+## 6. Getting Started & Development
 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) v18.18 or higher (v20+ recommended)

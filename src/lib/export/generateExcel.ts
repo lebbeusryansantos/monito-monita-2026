@@ -204,7 +204,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       formula: 'COUNTIF(\'Official Wishlist\'!E2:E30, "Not Submitted")',
       result: data.totals.totalMissing,
       format: '#,##0',
-      note: 'Awaiting submission before lockout',
+      note: 'Awaiting submission (deadline: Dec 20, 2026 11:59 PM PHT)',
     },
     {
       metric: 'Wishlist Submission Rate',

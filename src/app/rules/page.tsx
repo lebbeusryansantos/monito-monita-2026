@@ -660,7 +660,7 @@ export default function RulesPage() {
             <span>Back to Family Catalog</span>
           </Link>
           <Link
-            href="/?participant=choose"
+            href="/?tab=submit"
             className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-stone-50 text-stone-800 text-xs sm:text-sm font-bold rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center"
           >
             <Gift className="w-4 h-4 text-[#991b1b]" />

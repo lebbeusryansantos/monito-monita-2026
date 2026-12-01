@@ -688,8 +688,8 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="flex items-center gap-2 bg-stone-800/80 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-stone-700 text-xs">
               <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
-                <span className="text-stone-400 text-[9px] sm:text-[10px] block uppercase font-bold">Planned Freeze</span>
-                <span className="font-bold text-stone-200 text-xs">Dec 24, 2026 • 11:59 PM</span>
+                <span className="text-stone-400 text-[9px] sm:text-[10px] block uppercase font-bold">Submission Deadline</span>
+                <span className="font-bold text-stone-200 text-xs">Dec 20, 2026 • 11:59 PM PHT</span>
               </div>
             </div>
 
@@ -1579,12 +1579,12 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-                  Submission Freeze Lockout Date:
+                  Official Submission Deadline:
                 </label>
                 <input
                   type="text"
                   disabled
-                  value="December 24, 2026 @ 11:59 PM (Configurable)"
+                  value="Sunday, December 20, 2026 @ 11:59 PM PHT (Late entries accepted)"
                   className="w-full px-3 py-2 rounded-lg bg-stone-100 border border-stone-300 text-stone-700 font-medium"
                 />
               </div>
@@ -1620,7 +1620,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 />
               </div>
               <p className="text-stone-500 text-[11px] leading-relaxed">
-                Excess formula enforced: <code>max(0, Total Cost - ₱500)</code>. Requestor covers all surplus. Vouchers used by the donor do not reduce requestor excess liability.
+                Estimated excess formula: <code>max(0, Total Cost - ₱500)</code>. The final purchase receipt after applicable vouchers or discounts is the official reference for any excess payable by the receiver.
               </p>
             </div>
           </div>
