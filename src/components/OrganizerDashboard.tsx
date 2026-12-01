@@ -1373,7 +1373,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 🔒 CONFIDENTIAL — Revelation Day Audit & Secret Donor Register
               </strong>
               <p className="text-amber-100/80 leading-relaxed">
-                This table is strictly sequestered from the family catalog and requires organizer authorization. It corresponds to the 2025 "GRANTED ON THE DAY ITSELF?" and "PICKED BY" tracking. Use this during the Dec 25 ceremony to audit gift handovers and record donors.
+                This table is strictly sequestered from the family catalog and requires organizer authorization. It corresponds to the 2025 &ldquo;GRANTED ON THE DAY ITSELF?&rdquo; and &ldquo;PICKED BY&rdquo; tracking. Use this during the Dec 25 ceremony to audit gift handovers and record donors.
               </p>
             </div>
           </div>
@@ -1419,7 +1419,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
                       <div className="pt-2 border-t border-stone-200 space-y-1">
                         <label className="text-[10px] uppercase font-bold text-stone-500 block">
-                          Secret Donor ("Picked By"):
+                          Secret Donor (&ldquo;Picked By&rdquo;):
                         </label>
                         <div className="flex items-center gap-2">
                           <input
@@ -1479,7 +1479,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                     <th className="py-3 px-4">Family Group</th>
                     <th className="py-3 px-4">Approved Gift</th>
                     <th className="py-3 px-4 text-center">Granted on Dec 25?</th>
-                    <th className="py-3 px-4">Secret Donor ("Picked By")</th>
+                    <th className="py-3 px-4">Secret Donor (&ldquo;Picked By&rdquo;)</th>
                     <th className="py-3 px-4">Compliance Status</th>
                   </tr>
                 </thead>
@@ -1660,7 +1660,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   Desired Gift Item
                 </span>
                 <span className="font-semibold text-stone-800 block">
-                  "{pendingDeleteTarget.giftName}"
+                  &ldquo;{pendingDeleteTarget.giftName}&rdquo;
                 </span>
               </div>
             </div>
@@ -1669,7 +1669,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-rose-900 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                <strong>Warning:</strong> This will permanently delete this wishlist from the database. The participant will remain on the family roster with status <strong>"Wishlist not submitted yet"</strong> and will be able to submit a new gift request later. This action cannot be undone.
+                <strong>Warning:</strong> This will permanently delete this wishlist from the database. The participant will remain on the family roster with status <strong>&ldquo;Wishlist not submitted yet&rdquo;</strong> and will be able to submit a new gift request later. This action cannot be undone.
               </p>
             </div>
 

@@ -60,7 +60,6 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   const [deadlineStatus, setDeadlineStatus] = useState<DeadlineRemaining>(() => getDeadlineRemaining());
 
   useEffect(() => {
-    setDeadlineStatus(getDeadlineRemaining());
     const interval = setInterval(() => {
       setDeadlineStatus(getDeadlineRemaining());
     }, 5000);

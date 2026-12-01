@@ -172,11 +172,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   }, []);
 
   // If form becomes incomplete or invalid after agreement was checked, uncheck it automatically
-  useEffect(() => {
-    if (!isFormCompleteAndValid && agreedToRules) {
-      setAgreedToRules(false);
-    }
-  }, [isFormCompleteAndValid, agreedToRules]);
+  if (!isFormCompleteAndValid && agreedToRules) {
+    setAgreedToRules(false);
+  }
 
   // Track if user has modified form values from initial baseline
   const isDirty = useMemo(() => {
@@ -1048,7 +1046,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             {participant.groupName}
           </span>
           <h1 className="text-xl sm:text-2xl font-black text-stone-900 mt-1 break-words">
-            {participant.name}'s Wishlist Request
+            {participant.name}&apos;s Wishlist Request
           </h1>
           <p className="text-xs text-stone-500">
             ₱500 gift budget · Family Gift Exchange
@@ -1105,7 +1103,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             </div>
             <div>
               <span className="text-xs font-bold text-stone-900 block">
-                The "Surprise / Kahit Ano" Option
+                The &ldquo;Surprise / Kahit Ano&rdquo; Option
               </span>
               <span className="text-[11px] text-stone-500">
                 Check this if you want a surprise gift instead of a specific item.

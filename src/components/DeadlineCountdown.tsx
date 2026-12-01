@@ -1,21 +1,22 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { Clock, AlertTriangle, Sparkles } from 'lucide-react';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
+
+const emptySubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 interface DeadlineCountdownProps {
   variant?: 'banner' | 'card' | 'compact';
 }
 
 export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 'banner' }) => {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(emptySubscribe, getClientSnapshot, getServerSnapshot);
   const [status, setStatus] = useState<DeadlineRemaining>(() => getDeadlineRemaining());
 
   useEffect(() => {
-    setMounted(true);
-    setStatus(getDeadlineRemaining());
-
     const interval = setInterval(() => {
       setStatus(getDeadlineRemaining());
     }, 1000);

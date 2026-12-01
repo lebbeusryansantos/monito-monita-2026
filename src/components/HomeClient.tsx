@@ -53,40 +53,47 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Restore selected participant from URL query param (?participant=) or sessionStorage on mount,
   // and handle navigation intents such as ?tab=submit (or legacy ?participant=choose) from /rules.
   useEffect(() => {
-    try {
-      const url = new URL(window.location.href);
-      const tabParam = url.searchParams.get('tab');
-      const rawParticipantParam = url.searchParams.get('participant');
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const url = new URL(window.location.href);
+        const tabParam = url.searchParams.get('tab');
+        const rawParticipantParam = url.searchParams.get('participant');
 
-      // Never treat the special 'choose' keyword as a participant ID
-      const isSubmitIntent = tabParam === 'submit' || rawParticipantParam === 'choose';
-      const explicitParticipantId =
-        rawParticipantParam && rawParticipantParam !== 'choose' ? rawParticipantParam : null;
+        // Never treat the special 'choose' keyword as a participant ID
+        const isSubmitIntent = tabParam === 'submit' || rawParticipantParam === 'choose';
+        const explicitParticipantId =
+          rawParticipantParam && rawParticipantParam !== 'choose' ? rawParticipantParam : null;
 
-      const savedId = explicitParticipantId || sessionStorage.getItem('mm_selected_participant_id');
-      const found = savedId ? participants.find((p) => p.id === savedId) : undefined;
-      if (found) {
-        setCurrentParticipant(found);
-      }
-
-      if (isSubmitIntent && !hasHandledInitialRouteRef.current) {
-        hasHandledInitialRouteRef.current = true;
-        // Clear transient trigger parameters so refreshes/tab switches do not re-trigger
-        url.searchParams.delete('tab');
-        if (rawParticipantParam === 'choose') {
-          url.searchParams.delete('participant');
-        }
-        window.history.replaceState({}, '', url.toString());
-
-        setActiveTab('submit');
+        const savedId = explicitParticipantId || sessionStorage.getItem('mm_selected_participant_id');
+        const found = savedId ? participants.find((p) => p.id === savedId) : undefined;
         if (found) {
-          // Preserve existing identity confirmation gate before opening edit/submit form
-          setConfirmingParticipant(found);
+          setCurrentParticipant(found);
         }
+
+        if (isSubmitIntent && !hasHandledInitialRouteRef.current) {
+          hasHandledInitialRouteRef.current = true;
+          // Clear transient trigger parameters so refreshes/tab switches do not re-trigger
+          url.searchParams.delete('tab');
+          if (rawParticipantParam === 'choose') {
+            url.searchParams.delete('participant');
+          }
+          window.history.replaceState({}, '', url.toString());
+
+          setActiveTab('submit');
+          if (found) {
+            // Preserve existing identity confirmation gate before opening edit/submit form
+            setConfirmingParticipant(found);
+          }
+        }
+      } catch {
+        // Safe fallback for SSR or restricted browser environments
       }
-    } catch {
-      // Safe fallback for SSR or restricted browser environments
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [participants]);
 
   // Always scroll to top when changing tabs so the user lands cleanly at the top of the destination view

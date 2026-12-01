@@ -19,12 +19,12 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
   item,
   onEditWishlist,
 }) => {
+  const [imageFailed, setImageFailed] = React.useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = React.useState(false);
+
   if (!isOpen) return null;
 
   const hasExcess = item.excess > 0;
-
-  const [imageFailed, setImageFailed] = React.useState(false);
-  const [isLightboxOpen, setIsLightboxOpen] = React.useState(false);
 
   return (
     <>
@@ -197,7 +197,7 @@ export const GiftDetailModal: React.FC<GiftDetailModalProps> = ({
                     Special Notes from Requestor:
                   </span>
                   <p className="text-xs text-stone-600 bg-stone-50 p-2.5 sm:p-3 rounded-lg border border-stone-200 italic leading-relaxed break-words">
-                    "{item.notes}"
+                    &ldquo;{item.notes}&rdquo;
                   </p>
                 </div>
               )}
