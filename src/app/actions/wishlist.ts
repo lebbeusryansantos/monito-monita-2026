@@ -12,6 +12,7 @@ import {
 } from '../../lib/data/acknowledgment';
 import {
   validateAndProcessImage,
+  validateTrustedWishlistImageUrl,
   uploadWishlistImageToStorage,
   deleteWishlistImageFromStorage,
 } from '../../lib/storage/imageService';
@@ -112,6 +113,7 @@ export interface SubmitWishlistInput {
   specifications?: string;
   procurementSource?: string;
   imageUrl?: string;
+  newlyUploadedImageUrl?: string; // Tracked so failed submissions can safely clean up only this operation's upload
   notes?: string;
   agreedToRules: boolean;
   confirmOverwrite?: boolean;
@@ -333,33 +335,20 @@ function validateAndSanitize(
   finalNotes = isNA(notesValidation.trimmed) ? undefined : notesValidation.trimmed;
 
   // 6. Image URL Validation (Optional for specific items, cleared for Kahit Ano)
+  // Strictly restricted to this project's configured Supabase Storage `wishlist-images` bucket
+  // and scoped to the active participant. Arbitrary external HTTP/HTTPS URLs are rejected.
   let validatedImageUrl: string | undefined = undefined;
   if (!isGenuineKahitAno && input.imageUrl && typeof input.imageUrl === 'string') {
     const rawImageUrl = input.imageUrl.trim();
-    if (rawImageUrl.length > 1000) {
-      return { isValid: false, error: 'Image URL must be 1000 characters or less.' };
-    }
-    try {
-      const parsed = new URL(rawImageUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return { isValid: false, error: 'Image URL must use http or https protocol.' };
+    if (rawImageUrl.length > 0) {
+      const trustedUrlCheck = validateTrustedWishlistImageUrl(rawImageUrl, cleanId);
+      if (!trustedUrlCheck.isValid) {
+        return {
+          isValid: false,
+          error: trustedUrlCheck.error,
+        };
       }
-      // If it is stored in our Supabase bucket, ensure it belongs to the active participant
-      if (parsed.hostname.includes('supabase.co') && parsed.pathname.includes('/storage/v1/object/public/wishlist-images/')) {
-        const expectedPrefix = `/storage/v1/object/public/wishlist-images/${cleanId}/`;
-        if (!parsed.pathname.startsWith(expectedPrefix)) {
-          return {
-            isValid: false,
-            error: 'Image attachment path does not match the active participant.',
-          };
-        }
-      }
-      validatedImageUrl = rawImageUrl;
-    } catch {
-      return {
-        isValid: false,
-        error: 'Visual reference image must be a valid web URL (e.g. https://...).',
-      };
+      validatedImageUrl = trustedUrlCheck.normalizedUrl;
     }
   }
 
@@ -398,12 +387,71 @@ function validateAndSanitize(
  * 4. Stored Generated Formulas:
  *    - total_cost and excess are completely omitted from write payloads and calculated on disk.
  */
+/**
+ * Safely deletes a newly uploaded storage object if the wishlist submission did not persist it.
+ *
+ * Safety guards:
+ * - Only operates on URLs passing strict trusted-origin + participant-path validation.
+ * - Never deletes an image currently referenced by the participant's active wishlist in the DB.
+ * - Non-blocking: logs cleanup failures without throwing or corrupting the caller result.
+ */
+async function cleanupUnusedUpload(
+  participantId: string,
+  candidateUrl: string | undefined,
+  knownActiveImageUrl?: string | null
+): Promise<void> {
+  const cleanId = participantId?.trim();
+  if (!cleanId || !candidateUrl || !VALID_PARTICIPANT_IDS.has(cleanId)) {
+    return;
+  }
+
+  const urlCheck = validateTrustedWishlistImageUrl(candidateUrl, cleanId);
+  if (!urlCheck.isValid) {
+    return;
+  }
+
+  // Never delete if it matches the participant's active wishlist image
+  if (knownActiveImageUrl && knownActiveImageUrl === urlCheck.normalizedUrl) {
+    return;
+  }
+
+  // If caller has not loaded the active wishlist yet, verify against DB before deleting
+  if (knownActiveImageUrl === undefined && isSupabaseServerConfigured) {
+    const dbClient = getSupabaseServerClient();
+    if (!dbClient) return;
+    try {
+      const { data: activeRow, error } = await dbClient
+        .from('wishlists')
+        .select('image_url')
+        .eq('participant_id', cleanId)
+        .maybeSingle();
+      if (error || activeRow?.image_url === urlCheck.normalizedUrl) {
+        return;
+      }
+    } catch {
+      // Fail safe: if active DB state cannot be verified, skip deletion
+      return;
+    }
+  }
+
+  try {
+    await deleteWishlistImageFromStorage(urlCheck.normalizedUrl, cleanId);
+  } catch (err) {
+    console.error('[Wishlist Action Error] Failed to cleanup unused uploaded image:', err);
+  }
+}
+
 export async function submitWishlistAction(
   input: SubmitWishlistInput
 ): Promise<SubmitWishlistResult> {
+  const candidateUploadUrl = input.newlyUploadedImageUrl;
+
   // Step 1: Validate payload and strip unallowed fields
   const validation = validateAndSanitize(input);
   if (!validation.isValid) {
+    if (candidateUploadUrl && typeof input.participantId === 'string') {
+      await cleanupUnusedUpload(input.participantId, candidateUploadUrl);
+    }
     return {
       success: false,
       code: 'VALIDATION_ERROR',
@@ -433,6 +481,8 @@ export async function submitWishlistAction(
     };
   }
 
+  let knownActiveImageUrl: string | null | undefined = undefined;
+
   try {
     // Step 3: Authoritative Database Participant Check
     // Verifies that the participant exists in the live PostgreSQL participants table
@@ -447,6 +497,7 @@ export async function submitWishlistAction(
         '[Wishlist Action Error] Failed to resolve participant in database:',
         pCheckError.message
       );
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl);
       return {
         success: false,
         code: 'DATABASE_ERROR',
@@ -455,6 +506,7 @@ export async function submitWishlistAction(
     }
 
     if (!authoritativeParticipant) {
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl);
       return {
         success: false,
         code: 'VALIDATION_ERROR',
@@ -474,12 +526,15 @@ export async function submitWishlistAction(
         '[Wishlist Action Error] Failed to inspect existing record:',
         checkError.message
       );
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl);
       return {
         success: false,
         code: 'DATABASE_ERROR',
         message: 'Could not verify existing wishlist state. Please try again.',
       };
     }
+
+    knownActiveImageUrl = existingWishlist?.image_url ?? null;
 
     const now = new Date().toISOString();
 
@@ -509,8 +564,9 @@ export async function submitWishlistAction(
 
     // Step 5: Branch A - Unconfirmed Initial Submission
     if (input.confirmOverwrite !== true) {
-      // 5A.1: If existing record already on record, halt and return confirmation summary
+      // 5A.1: If existing record already on record, clean up any premature upload and return confirmation summary
       if (existingWishlist) {
+        await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
         return {
           success: false,
           code: 'REQUIRES_OVERWRITE_CONFIRMATION',
@@ -574,6 +630,7 @@ export async function submitWishlistAction(
 
       // Catch potential concurrent insert race condition (PostgreSQL UNIQUE constraint code 23505)
       if (insertError) {
+        await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
         if (insertError.code === '23505') {
           // Re-fetch the freshly inserted competing record and return confirmation prompt
           const { data: competingRecord } = await client
@@ -617,6 +674,7 @@ export async function submitWishlistAction(
       }
 
       if (!insertedRecord) {
+        await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
         return {
           success: false,
           code: 'DATABASE_ERROR',
@@ -657,6 +715,7 @@ export async function submitWishlistAction(
 
     // Step 6: Branch B - Confirmed Overwrite with Optimistic Concurrency Control (OCC)
     if (!input.expectedWishlistId) {
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
       return {
         success: false,
         code: 'VALIDATION_ERROR',
@@ -733,6 +792,7 @@ export async function submitWishlistAction(
 
     if (updateError) {
       console.error('[Wishlist Action Error] Update failed:', updateError.message);
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
       return {
         success: false,
         code: 'DATABASE_ERROR',
@@ -742,6 +802,7 @@ export async function submitWishlistAction(
 
     // Stale Overwrite Detection: If 0 rows were updated, the record changed concurrently
     if (!updatedRecord) {
+      await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
       const { data: latestRecord } = await client
         .from('wishlists')
         .select('id, gift_name, unit_price, quantity, total_cost, excess, submitted_at')
@@ -816,6 +877,7 @@ export async function submitWishlistAction(
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error('[Wishlist Action Unexpected Error]:', errorMsg);
+    await cleanupUnusedUpload(sanitized.participantId, candidateUploadUrl, knownActiveImageUrl);
     return {
       success: false,
       code: 'DATABASE_ERROR',
@@ -857,7 +919,7 @@ export async function uploadWishlistImageAction(
       file &&
         typeof file === 'object' &&
         'arrayBuffer' in file &&
-        typeof (file as any).arrayBuffer === 'function'
+        typeof (file as { arrayBuffer?: unknown }).arrayBuffer === 'function'
     );
     if (!isFileLike) {
       return { success: false, error: 'Please select an image file to upload.' };

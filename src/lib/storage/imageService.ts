@@ -5,8 +5,152 @@ import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const BUCKET_NAME = 'wishlist-images';
 export const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+const TRUSTED_PUBLIC_OBJECT_PREFIX = `/storage/v1/object/public/${BUCKET_NAME}/`;
+const SAFE_OBJECT_FILENAME_REGEX = /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/i;
+const MAX_INPUT_PIXELS = 268402689; // 16384 x 16384 decompression-bomb guard
 
 export type ImageFormat = 'jpeg' | 'png';
+
+export type TrustedImageUrlResult =
+  | { isValid: true; normalizedUrl: string; storagePath: string }
+  | { isValid: false; error: string };
+
+/**
+ * Validates that a wishlist image URL strictly points to this project's configured
+ * Supabase Storage `wishlist-images` bucket and belongs to the specified participant.
+ *
+ * Security guarantees:
+ * - Rejects arbitrary external HTTP/HTTPS URLs and other Supabase projects.
+ * - Rejects malformed URLs, embedded credentials, query strings, hash fragments, and path traversal.
+ * - Enforces HTTPS (unless the configured Supabase URL itself is local HTTP for dev).
+ * - Restricts object path to `<participantId>/<safe-filename>.(jpg|jpeg|png)`.
+ */
+export function validateTrustedWishlistImageUrl(
+  imageUrl: string | undefined | null,
+  participantId?: string,
+  configuredSupabaseUrl: string | undefined = process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL
+): TrustedImageUrlResult {
+  if (!imageUrl || typeof imageUrl !== 'string') {
+    return { isValid: false, error: 'Image URL is required.' };
+  }
+
+  const rawUrl = imageUrl.trim();
+  if (!rawUrl || rawUrl.length > 1000) {
+    return { isValid: false, error: 'Image URL must be 1000 characters or less.' };
+  }
+
+  // Reject embedded control characters or whitespace
+  if (/[\s\u0000-\u001f\u007f]/.test(rawUrl)) {
+    return { isValid: false, error: 'Image URL contains invalid characters.' };
+  }
+
+  if (!configuredSupabaseUrl || configuredSupabaseUrl.includes('your-project-id')) {
+    return {
+      isValid: false,
+      error: 'Image storage origin is not configured. Please try again later.',
+    };
+  }
+
+  let expectedOrigin: string;
+  let expectedProtocol: string;
+  try {
+    const configuredParsed = new URL(configuredSupabaseUrl.trim());
+    expectedOrigin = configuredParsed.origin;
+    expectedProtocol = configuredParsed.protocol;
+  } catch {
+    return {
+      isValid: false,
+      error: 'Image storage configuration is invalid.',
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return {
+      isValid: false,
+      error: 'Invalid image attachment reference.',
+    };
+  }
+
+  // Only allow HTTPS (or HTTP solely if the configured Supabase origin itself uses HTTP, e.g. localhost)
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && expectedProtocol === 'http:')) {
+    return {
+      isValid: false,
+      error: 'Only secure HTTPS image storage URLs are permitted.',
+    };
+  }
+
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return {
+      isValid: false,
+      error: 'Image attachment URL must not contain credentials, query parameters, or fragments.',
+    };
+  }
+
+  if (parsed.origin !== expectedOrigin) {
+    return {
+      isValid: false,
+      error: 'Only photos uploaded through the wishlist uploader are allowed. External image links are not accepted.',
+    };
+  }
+
+  // Block path traversal and encoded separator bypasses on raw pathname
+  const rawPathname = parsed.pathname;
+  if (
+    rawPathname.includes('..') ||
+    rawPathname.includes('\\') ||
+    rawPathname.includes('//') ||
+    /%2e|%2f|%5c/i.test(rawPathname)
+  ) {
+    return {
+      isValid: false,
+      error: 'Invalid image storage path.',
+    };
+  }
+
+  if (!rawPathname.startsWith(TRUSTED_PUBLIC_OBJECT_PREFIX)) {
+    return {
+      isValid: false,
+      error: 'Image URL does not reference the wishlist images storage bucket.',
+    };
+  }
+
+  const storagePath = rawPathname.slice(TRUSTED_PUBLIC_OBJECT_PREFIX.length);
+  const segments = storagePath.split('/');
+  if (segments.length !== 2) {
+    return {
+      isValid: false,
+      error: 'Invalid image storage object path.',
+    };
+  }
+
+  const [folderParticipantId, filename] = segments;
+  if (!/^[a-zA-Z0-9_-]+$/.test(folderParticipantId) || !SAFE_OBJECT_FILENAME_REGEX.test(filename)) {
+    return {
+      isValid: false,
+      error: 'Invalid image storage filename or folder.',
+    };
+  }
+
+  if (participantId) {
+    const cleanId = participantId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (folderParticipantId !== cleanId) {
+      return {
+        isValid: false,
+        error: 'Image attachment path does not match the active participant.',
+      };
+    }
+  }
+
+  return {
+    isValid: true,
+    normalizedUrl: `${expectedOrigin}${TRUSTED_PUBLIC_OBJECT_PREFIX}${storagePath}`,
+    storagePath,
+  };
+}
 
 export interface ProcessedImageResult {
   buffer: Buffer;
@@ -19,16 +163,15 @@ export interface ProcessedImageResult {
 }
 
 /**
- * Lazy loader for sharp. If the native sharp platform binary is not available
- * (e.g. cross-platform container deployment or serverless cold start),
- * it returns null gracefully instead of crashing the entire Server Action module during evaluation.
+ * Lazy loader for sharp. Returns null if the native sharp binary cannot be loaded
+ * so callers can fail closed cleanly without crashing module evaluation.
  */
 async function getSharp() {
   try {
     const mod = await import('sharp');
     return mod.default || mod;
   } catch (err) {
-    console.warn('[ImageService] Native sharp binary unavailable in current environment, using pure-JS validation:', err);
+    console.error('[ImageService] Native sharp binary unavailable in current environment:', err);
     return null;
   }
 }
@@ -81,14 +224,25 @@ export function validateImageSignature(buffer: Buffer): { isValid: boolean; dete
 
 /**
  * Validates, decodes, sanitizes, and normalizes an image buffer using sharp.
- * - Strips all EXIF metadata (e.g. camera, GPS location data).
+ * - Fails closed if sharp is unavailable or decoding fails (never returns raw unprocessed bytes).
+ * - Auto-orients based on EXIF orientation, then strips ALL EXIF/GPS/XMP/IPTC metadata.
  * - Constrains dimensions to maximum 1600x1600 (without upscaling).
  * - Re-encodes as clean, safe JPEG or PNG.
  */
-export async function validateAndProcessImage(buffer: Buffer): Promise<
+export async function validateAndProcessImage(
+  buffer: Buffer,
+  sharpLoader: () => Promise<Awaited<ReturnType<typeof getSharp>>> = getSharp
+): Promise<
   { success: true; processed: ProcessedImageResult } | { success: false; error: string }
 > {
   // 1. File size check
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    return {
+      success: false,
+      error: 'The uploaded file is empty. Please choose a valid JPG or PNG photo.',
+    };
+  }
+
   if (buffer.length > MAX_IMAGE_SIZE_BYTES) {
     const sizeMb = (buffer.length / (1024 * 1024)).toFixed(1);
     return {
@@ -103,82 +257,89 @@ export async function validateAndProcessImage(buffer: Buffer): Promise<
     return { success: false, error: sigResult.error || 'Invalid image file.' };
   }
 
-  // 3. Sharp decoding & verification
-  const sharp = await getSharp();
-  if (sharp) {
-    try {
-      const imageInstance = sharp(buffer, { failOn: 'error' });
-      const metadata = await imageInstance.metadata();
-
-      if (!metadata || !metadata.format) {
-        return { success: false, error: 'Could not decode image data. The file appears to be corrupted.' };
-      }
-
-      if (metadata.format !== 'jpeg' && metadata.format !== 'png') {
-        return {
-          success: false,
-          error: `Detected ${metadata.format.toUpperCase()} format. Only JPEG and PNG images are accepted.`,
-        };
-      }
-
-      const targetFormat: ImageFormat = metadata.format === 'jpeg' ? 'jpeg' : 'png';
-
-      // 4. Resize and strip metadata
-      // Max 1600x1600, fit inside, without enlarging smaller images
-      let transformer = imageInstance
-        .rotate() // Automatically orient based on EXIF before stripping
-        .resize({
-          width: 1600,
-          height: 1600,
-          fit: 'inside',
-          withoutEnlargement: true,
-        });
-
-      if (targetFormat === 'jpeg') {
-        transformer = transformer.jpeg({ quality: 85, mozjpeg: true });
-      } else {
-        transformer = transformer.png({ compressionLevel: 8, progressive: false });
-      }
-
-      const outputBuffer = await transformer.toBuffer();
-      const outputMetadata = await sharp(outputBuffer).metadata();
-
-      return {
-        success: true,
-        processed: {
-          buffer: outputBuffer,
-          format: targetFormat,
-          mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
-          extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
-          width: outputMetadata.width || 800,
-          height: outputMetadata.height || 800,
-          sizeBytes: outputBuffer.length,
-        },
-      };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error('[Image Processing Error] Sharp decoding failed:', msg);
-      return {
-        success: false,
-        error: 'The image file could not be processed or is corrupted. Please try a different JPG or PNG.',
-      };
-    }
+  // 3. Sharp decoding & verification (FAIL CLOSED if unavailable — never store unstripped originals)
+  const sharp = await sharpLoader();
+  if (!sharp) {
+    console.error('[ImageService] Rejecting upload because sharp image processor is unavailable (fail-closed).');
+    return {
+      success: false,
+      error: 'Image processing is temporarily unavailable. Please try again later or submit without a photo.',
+    };
   }
 
-  // Pure-JS fallback if sharp is not available
-  const targetFormat = sigResult.detectedFormat;
-  return {
-    success: true,
-    processed: {
-      buffer,
-      format: targetFormat,
-      mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
-      extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
-      width: 800,
-      height: 800,
-      sizeBytes: buffer.length,
-    },
-  };
+  try {
+    const imageInstance = sharp(buffer, {
+      failOn: 'error',
+      limitInputPixels: MAX_INPUT_PIXELS,
+    });
+    const metadata = await imageInstance.metadata();
+
+    if (!metadata || !metadata.format) {
+      return { success: false, error: 'Could not decode image data. The file appears to be corrupted.' };
+    }
+
+    if (metadata.format !== 'jpeg' && metadata.format !== 'png') {
+      return {
+        success: false,
+        error: `Detected ${metadata.format.toUpperCase()} format. Only JPEG and PNG images are accepted.`,
+      };
+    }
+
+    if (metadata.format !== sigResult.detectedFormat) {
+      return {
+        success: false,
+        error: 'Image file format does not match its content. Please upload a valid JPG or PNG photo.',
+      };
+    }
+
+    const targetFormat: ImageFormat = metadata.format === 'jpeg' ? 'jpeg' : 'png';
+
+    // 4. Auto-orient, resize (max 1600x1600), and re-encode without metadata (strips EXIF/GPS)
+    let transformer = imageInstance
+      .rotate() // Automatically orient based on EXIF before metadata is stripped
+      .resize({
+        width: 1600,
+        height: 1600,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+
+    if (targetFormat === 'jpeg') {
+      transformer = transformer.jpeg({ quality: 85, mozjpeg: true });
+    } else {
+      transformer = transformer.png({ compressionLevel: 8, progressive: false });
+    }
+
+    const outputBuffer = await transformer.toBuffer();
+    if (!outputBuffer || outputBuffer.length === 0) {
+      return {
+        success: false,
+        error: 'Processed image was empty. Please try a different JPG or PNG.',
+      };
+    }
+
+    const outputMetadata = await sharp(outputBuffer, { failOn: 'error' }).metadata();
+
+    return {
+      success: true,
+      processed: {
+        buffer: outputBuffer,
+        format: targetFormat,
+        mimeType: targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png',
+        extension: targetFormat === 'jpeg' ? 'jpg' : 'png',
+        width: outputMetadata.width || 800,
+        height: outputMetadata.height || 800,
+        sizeBytes: outputBuffer.length,
+      },
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[Image Processing Error] Sharp decoding failed:', msg);
+    return {
+      success: false,
+      error: 'The image file could not be processed or is corrupted. Please try a different JPG or PNG.',
+    };
+  }
 }
 
 /**
@@ -213,7 +374,7 @@ export async function uploadWishlistImageToStorage(
 
     if (uploadError) {
       console.error('[Storage Upload Error]:', uploadError.message);
-      return { success: false, error: 'Failed to upload image to storage: ' + uploadError.message };
+      return { success: false, error: 'Failed to upload image to storage. Please try again.' };
     }
 
     // Retrieve public URL
@@ -232,29 +393,25 @@ export async function uploadWishlistImageToStorage(
 }
 
 /**
- * Extracts the storage path from an image URL belonging to the wishlist-images bucket.
+ * Extracts and validates the exact storage object path from a trusted wishlist-images URL.
+ * Rejects arbitrary origins, path traversal, or cross-participant paths.
  */
-export function extractStoragePathFromUrl(imageUrl: string, participantId?: string): string | null {
-  if (!imageUrl || typeof imageUrl !== 'string') return null;
-
-  // Expected format: .../wishlist-images/(participantId/uuid.ext)
-  const marker = `${BUCKET_NAME}/`;
-  const idx = imageUrl.indexOf(marker);
-  if (idx === -1) return null;
-
-  const path = imageUrl.substring(idx + marker.length).split('?')[0]; // Remove query params if any
-  if (!path) return null;
-
-  // Security guard: If participantId is specified, ensure path begins with that participantId
-  if (participantId) {
-    const cleanId = participantId.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!path.startsWith(`${cleanId}/`)) {
-      console.warn(`[Storage Security] Storage path "${path}" does not belong to participant "${participantId}". Deletion skipped.`);
-      return null;
+export function extractStoragePathFromUrl(
+  imageUrl: string,
+  participantId?: string,
+  configuredSupabaseUrl?: string
+): string | null {
+  const validation = validateTrustedWishlistImageUrl(imageUrl, participantId, configuredSupabaseUrl);
+  if (!validation.isValid) {
+    if (participantId) {
+      console.warn(
+        `[Storage Security] Rejected image path for participant "${participantId}": ${validation.error}`
+      );
     }
+    return null;
   }
 
-  return path;
+  return validation.storagePath;
 }
 
 /**

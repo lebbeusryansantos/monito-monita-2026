@@ -677,7 +677,8 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   const buildPayload = (
     confirmOverwrite = false,
     expectedWishlistId?: string,
-    overrideImageUrl?: string
+    overrideImageUrl?: string,
+    newlyUploadedImageUrl?: string
   ): SubmitWishlistInput => {
     const trimmedGiftName = giftName.trim();
     const effectiveGiftName = isSurprise ? 'Kahit ano' : trimmedGiftName;
@@ -703,12 +704,54 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       specifications: isSurprise ? undefined : specifications.trim() || undefined,
       procurementSource: isSurprise ? undefined : procurementSource.trim() || undefined,
       imageUrl: finalImageUrl,
+      newlyUploadedImageUrl: isNewGeneral || isSurprise ? undefined : newlyUploadedImageUrl,
       notes: notes.trim() || undefined,
       agreedToRules,
       confirmOverwrite,
       expectedWishlistId,
       editorAcknowledgment: initialEditorAcknowledgment,
     };
+  };
+
+  // Resolves image attachment only when a save/overwrite is actually ready to execute
+  const resolveImageForSubmission = async (): Promise<
+    | { ok: true; imageUrl: string | undefined; newlyUploadedImageUrl: string | undefined }
+    | { ok: false; error: string }
+  > => {
+    if (isSurprise) {
+      stagedImageUrlRef.current = undefined;
+      return { ok: true, imageUrl: undefined, newlyUploadedImageUrl: undefined };
+    }
+
+    if (selectedFile) {
+      const formData = new FormData();
+      formData.append('participantId', participant.id);
+      formData.append('file', selectedFile);
+
+      const uploadResult = await uploadWishlistImageAction(formData);
+      if (!uploadResult.success) {
+        return { ok: false, error: uploadResult.error };
+      }
+
+      stagedImageUrlRef.current = uploadResult.imageUrl;
+      return {
+        ok: true,
+        imageUrl: uploadResult.imageUrl,
+        newlyUploadedImageUrl: uploadResult.imageUrl,
+      };
+    }
+
+    if (isImageRemoved) {
+      stagedImageUrlRef.current = undefined;
+      return { ok: true, imageUrl: undefined, newlyUploadedImageUrl: undefined };
+    }
+
+    if (isExistingImage && existing?.imageUrl) {
+      stagedImageUrlRef.current = existing.imageUrl;
+      return { ok: true, imageUrl: existing.imageUrl, newlyUploadedImageUrl: undefined };
+    }
+
+    return { ok: true, imageUrl: undefined, newlyUploadedImageUrl: undefined };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -718,45 +761,49 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
     setServerError(null);
     setConfirmedSuccess(null);
+    setImageError(null);
+
+    // Safe upload lifecycle: when editing an existing wishlist, request overwrite
+    // confirmation BEFORE uploading any new image so cancelling never creates orphaned files.
+    if (existing) {
+      setPendingOverwrite({
+        id: existing.id,
+        giftName: existing.giftName,
+        unitPrice: existing.unitPrice,
+        quantity: existing.quantity,
+        totalCost: existing.totalCost,
+        excess: existing.excess,
+        submittedAt: existing.submittedAt,
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      let resolvedImageUrl: string | undefined = undefined;
-
-      if (isSurprise) {
-        resolvedImageUrl = undefined;
-        stagedImageUrlRef.current = undefined;
-      } else if (selectedFile) {
-        // Upload image to Supabase Storage first
-        const formData = new FormData();
-        formData.append('participantId', participant.id);
-        formData.append('file', selectedFile);
-
-        const uploadResult = await uploadWishlistImageAction(formData);
-        if (!uploadResult.success) {
-          setImageError(uploadResult.error);
-          setIsSubmitting(false);
-          return;
-        }
-
-        resolvedImageUrl = uploadResult.imageUrl;
-        stagedImageUrlRef.current = uploadResult.imageUrl;
-      } else if (isImageRemoved) {
-        resolvedImageUrl = undefined;
-        stagedImageUrlRef.current = undefined;
-      } else if (stagedImageUrlRef.current) {
-        resolvedImageUrl = stagedImageUrlRef.current;
-      } else if (isExistingImage && existing?.imageUrl) {
-        resolvedImageUrl = existing.imageUrl;
-        stagedImageUrlRef.current = existing.imageUrl;
+      const imageResolution = await resolveImageForSubmission();
+      if (!imageResolution.ok) {
+        setImageError(imageResolution.error);
+        setIsSubmitting(false);
+        return;
       }
 
-      const payload = buildPayload(false, undefined, resolvedImageUrl);
+      const payload = buildPayload(
+        false,
+        undefined,
+        imageResolution.imageUrl,
+        imageResolution.newlyUploadedImageUrl
+      );
       const result = await submitWishlistAction(payload);
 
       if (!result.success) {
+        // Server cleaned up any newly uploaded object on failure; reset staged ref so retry re-uploads cleanly
+        if (imageResolution.newlyUploadedImageUrl) {
+          stagedImageUrlRef.current = undefined;
+        }
+
         if (result.code === 'REQUIRES_OVERWRITE_CONFIRMATION') {
-          // Open overwrite confirmation modal
+          // Open overwrite confirmation modal (concurrent insert race)
           setPendingOverwrite(result.existingWishlist);
           setIsSubmitting(false);
           return;
@@ -765,11 +812,13 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         if (result.code === 'UNCONFIGURED' && result.isMockFallback) {
           const trimmedGiftName = giftName.trim();
           const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
-          const fallbackImageUrl = isSurprise ? undefined : resolvedImageUrl || previewUrl || undefined;
+          const fallbackImageUrl = isSurprise
+            ? undefined
+            : imageResolution.imageUrl || previewUrl || undefined;
 
           // Fallback to local in-memory component state update
           const fallbackItem: WishlistItem = {
-            id: existing?.id ?? `w-${participant.id}-${Date.now()}`,
+            id: `w-${participant.id}-${Date.now()}`,
             participantId: participant.id,
             giftName: effectiveGiftName,
             unitPrice: parsedPrice,
@@ -787,7 +836,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           onSaveWishlist(fallbackItem);
           if (onSubmissionSuccess) {
             setIsSubmitting(false);
-            onSubmissionSuccess(fallbackItem, Boolean(existing));
+            onSubmissionSuccess(fallbackItem, false);
             return;
           }
           setConfirmedSuccess({
@@ -846,16 +895,80 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
 
   // User explicitly confirmed overwrite from the dialog
   const handleConfirmOverwrite = async () => {
-    if (!pendingOverwrite) return;
+    if (!pendingOverwrite || isSubmitting) return;
     setServerError(null);
+    setImageError(null);
     setIsSubmitting(true);
 
     try {
+      // Upload any newly selected image ONLY after the participant confirmed the overwrite
+      const imageResolution = await resolveImageForSubmission();
+      if (!imageResolution.ok) {
+        setImageError(imageResolution.error);
+        setPendingOverwrite(null);
+        setIsSubmitting(false);
+        return;
+      }
+
       // Optimistic Concurrency Control: pass the exact expectedWishlistId that was confirmed
-      const payload = buildPayload(true, pendingOverwrite.id, stagedImageUrlRef.current);
+      const payload = buildPayload(
+        true,
+        pendingOverwrite.id,
+        imageResolution.imageUrl,
+        imageResolution.newlyUploadedImageUrl
+      );
       const result = await submitWishlistAction(payload);
 
       if (!result.success) {
+        // Server cleaned up any newly uploaded object; restore baseline staged ref for safe retry
+        if (imageResolution.newlyUploadedImageUrl) {
+          stagedImageUrlRef.current = existing?.imageUrl ?? undefined;
+        }
+
+        if (result.code === 'UNCONFIGURED' && result.isMockFallback) {
+          const trimmedGiftName = giftName.trim();
+          const effectiveGiftName = trimmedGiftName || (isSurprise ? 'Surprise / Kahit Ano' : '');
+          const fallbackImageUrl = isSurprise
+            ? undefined
+            : imageResolution.imageUrl || (isImageRemoved ? undefined : previewUrl || undefined);
+
+          const fallbackItem: WishlistItem = {
+            id: existing?.id ?? pendingOverwrite.id,
+            participantId: participant.id,
+            giftName: effectiveGiftName,
+            unitPrice: parsedPrice,
+            quantity,
+            totalCost,
+            excess,
+            isSurprise,
+            specifications: normalizeOptionalText(specifications) || undefined,
+            procurementSource: normalizeOptionalText(procurementSource) || undefined,
+            imageUrl: fallbackImageUrl,
+            notes: normalizeOptionalText(notes) || undefined,
+            status: 'approved',
+            submittedAt: existing?.submittedAt ?? pendingOverwrite.submittedAt,
+            updatedAt: new Date().toISOString(),
+            isEdited: true,
+          };
+          onSaveWishlist(fallbackItem);
+          setPendingOverwrite(null);
+          if (onSubmissionSuccess) {
+            setIsSubmitting(false);
+            onSubmissionSuccess(fallbackItem, true);
+            return;
+          }
+          setConfirmedSuccess({
+            item: fallbackItem,
+            message:
+              'Temporary In-Memory Preview: Your submission has been updated in this browser tab\'s local component state.',
+            isMockFallback: true,
+          });
+          setAgreedToRules(false);
+          setValidationErrors({});
+          setIsSubmitting(false);
+          return;
+        }
+
         if (result.code === 'STALE_OVERWRITE_ATTEMPT') {
           setServerError(
             `⚠️ Overwrite Cancelled: ${result.message}`
