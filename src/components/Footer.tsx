@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
+import { BookOpen, History } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
@@ -29,6 +31,27 @@ export const Footer: React.FC = () => {
           <span className="text-stone-300">·</span>
           <span>Family Gift Exchange</span>
         </div>
+
+        {/* Permanent Public Pages Navigation */}
+        <nav
+          aria-label="Footer Navigation"
+          className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-1"
+        >
+          <Link
+            href="/rules"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF7F2] hover:bg-emerald-50 border border-[#e5ded3] hover:border-emerald-300 transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>Rulebook</span>
+          </Link>
+          <Link
+            href="/updates"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF7F2] hover:bg-emerald-50 border border-[#e5ded3] hover:border-emerald-300 transition-colors"
+          >
+            <History className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
+            <span>Updates &amp; Change History</span>
+          </Link>
+        </nav>
 
         {/* Secondary Warm Tagline */}
         <p className="text-[11px] sm:text-xs text-stone-500 italic max-w-md leading-relaxed">

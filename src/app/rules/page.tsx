@@ -14,6 +14,7 @@ import {
   Tag,
   Users,
   Heart,
+  History,
   ChevronRight,
   ExternalLink,
 } from 'lucide-react';
@@ -70,6 +71,13 @@ export default function RulesPage() {
 
             {/* Quick Actions */}
             <div className="flex items-center gap-2">
+              <Link
+                href="/updates"
+                className="hidden xs:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-1.5 rounded-xl border border-stone-200 transition-colors cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5 text-[#0f4c3a]" />
+                <span>Updates</span>
+              </Link>
               <Link
                 href="/"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-3 py-1.5 rounded-xl border border-stone-200 transition-colors cursor-pointer"

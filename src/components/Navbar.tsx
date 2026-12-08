@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Gift, ShieldCheck, UserCheck, Sparkles, LogOut, BookOpen } from 'lucide-react';
+import { Gift, ShieldCheck, UserCheck, Sparkles, LogOut, BookOpen, History } from 'lucide-react';
 import { Participant } from '../types';
 
 interface NavbarProps {
@@ -124,6 +124,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <BookOpen className="w-4 h-4 text-amber-600" />
                 <span>Rulebook</span>
+              </Link>
+
+              <Link
+                href="/updates"
+                className="hidden md:flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer text-stone-600 hover:text-stone-900 hover:bg-stone-100"
+              >
+                <History className="w-4 h-4 text-[#0f4c3a]" />
+                <span>Updates</span>
               </Link>
 
               <button
