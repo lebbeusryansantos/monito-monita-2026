@@ -105,6 +105,41 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-08-automated-email-notifications',
+    dateLabel: 'December 8, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Automated Email Notifications',
+    summary:
+      'Added automated email notifications to keep designated family administrators informed whenever a participant submits, edits, or has their wishlist deleted.',
+    changes: [
+      {
+        category: 'added',
+        title: 'Wishlist Submission Email Alerts',
+        description:
+          'Added automatic email notifications sent to designated family administrators whenever a participant successfully submits a new wishlist.',
+      },
+      {
+        category: 'added',
+        title: 'Wishlist Edit Email Alerts',
+        description:
+          'Added automatic email notifications whenever an existing wishlist is successfully updated by a participant.',
+      },
+      {
+        category: 'added',
+        title: 'Wishlist Deletion Email Alerts',
+        description:
+          'Added automatic email notifications whenever an organizer deletes a wishlist entry.',
+      },
+      {
+        category: 'improved',
+        title: 'Timely & Privacy-Minded Family Awareness',
+        description:
+          'Improved administrative awareness with clear Philippine Time alerts showing only the participant name, family group, action, and website link—without exposing gift details, pricing, photos, or private notes.',
+      },
+    ],
+  },
+  {
     id: '2026-12-08-post-bunutan-roster-deadline',
     dateLabel: 'December 8, 2026',
     monthGroup: 'December 2026',
