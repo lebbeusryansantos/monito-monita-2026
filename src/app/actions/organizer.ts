@@ -11,6 +11,8 @@ import {
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
 import { isSubmissionLate } from '../../lib/constants/deadline';
+import { FAMILY_GROUPS } from '../../data/mockData';
+import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
 
 // Official 31 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
@@ -611,7 +613,7 @@ export async function forceDeleteWishlistAction(
     // 4. Verify participant existence in database
     const { data: participantRecord, error: pError } = await client
       .from('participants')
-      .select('id, name')
+      .select('id, name, family_group_id, family_groups(name)')
       .eq('id', cleanParticipantId)
       .maybeSingle();
 
@@ -673,6 +675,23 @@ export async function forceDeleteWishlistAction(
 
     // 7. Revalidate cache on confirmed deletion
     revalidatePath('/');
+
+    // 8. Trigger non-blocking DELETE email notification strictly after confirmed DB deletion
+    const deletedParticipantGroup = Array.isArray(participantRecord.family_groups)
+      ? participantRecord.family_groups[0]
+      : participantRecord.family_groups;
+    const participantFamilyGroupName =
+      deletedParticipantGroup?.name ||
+      FAMILY_GROUPS.find((g) => g.id === participantRecord.family_group_id)?.name ||
+      participantRecord.family_group_id;
+
+    scheduleWishlistNotification({
+      action: 'DELETED',
+      participantName: participantRecord.name,
+      familyGroupName: participantFamilyGroupName,
+      occurredAtIso: new Date().toISOString(),
+      eventId: `wishlist-deleted:${deletedRows[0].id}`,
+    });
 
     return {
       success: true,

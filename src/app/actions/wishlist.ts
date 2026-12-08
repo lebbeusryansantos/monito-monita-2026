@@ -5,6 +5,8 @@ import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/s
 import { WishlistItem } from '../../types';
 import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
 import { isSubmissionLate } from '../../lib/constants/deadline';
+import { FAMILY_GROUPS } from '../../data/mockData';
+import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
 import {
   setEditorAcknowledgment,
   getEditorAcknowledgment,
@@ -492,7 +494,7 @@ export async function submitWishlistAction(
     // Verifies that the participant exists in the live PostgreSQL participants table
     const { data: authoritativeParticipant, error: pCheckError } = await client
       .from('participants')
-      .select('id, name, family_group_id')
+      .select('id, name, family_group_id, family_groups(name)')
       .eq('id', sanitized.participantId)
       .maybeSingle();
 
@@ -517,6 +519,14 @@ export async function submitWishlistAction(
         message: `Participant "${sanitized.participantId}" does not exist in the authoritative database roster.`,
       };
     }
+
+    const joinedFamilyGroup = Array.isArray(authoritativeParticipant.family_groups)
+      ? authoritativeParticipant.family_groups[0]
+      : authoritativeParticipant.family_groups;
+    const authoritativeFamilyGroupName =
+      joinedFamilyGroup?.name ||
+      FAMILY_GROUPS.find((g) => g.id === authoritativeParticipant.family_group_id)?.name ||
+      authoritativeParticipant.family_group_id;
 
     // Step 4: Inspect Existing Wishlist Record (including version timestamps for OCC)
     interface ExistingWishlistDbRow {
@@ -749,6 +759,15 @@ export async function submitWishlistAction(
       }
 
       revalidatePath('/');
+
+      // Trigger non-blocking ADD email notification strictly after confirmed DB insert
+      scheduleWishlistNotification({
+        action: 'ADDED',
+        participantName: authoritativeParticipant.name,
+        familyGroupName: authoritativeFamilyGroupName,
+        occurredAtIso: insertedRecord.submitted_at,
+        eventId: `wishlist-added:${insertedRecord.id}:${insertedRecord.submitted_at}`,
+      });
 
       return {
         success: true,
@@ -1015,6 +1034,15 @@ export async function submitWishlistAction(
 
     const returnedEditedAt =
       updatedRecord.participant_edited_at ?? nextEditTimestamp;
+
+    // Trigger non-blocking EDIT email notification strictly after confirmed DB update
+    scheduleWishlistNotification({
+      action: 'EDITED',
+      participantName: authoritativeParticipant.name,
+      familyGroupName: authoritativeFamilyGroupName,
+      occurredAtIso: returnedEditedAt,
+      eventId: `wishlist-edited:${updatedRecord.id}:${returnedEditedAt}`,
+    });
 
     return {
       success: true,
