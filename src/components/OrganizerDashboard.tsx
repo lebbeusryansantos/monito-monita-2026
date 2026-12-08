@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -50,6 +50,21 @@ interface OrganizerDashboardProps {
   onDeleteWishlist?: (participantId: string) => void;
 }
 
+const TrackerShortcutLabel: React.FC<{ isNavigating: boolean }> = ({ isNavigating }) => {
+  const { pending } = useLinkStatus();
+  const busy = isNavigating || pending;
+  return (
+    <>
+      {busy ? (
+        <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 animate-spin shrink-0" />
+      ) : (
+        <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+      )}
+      <span>{busy ? 'Opening Tracker...' : 'Christmas Day Gift Tracker →'}</span>
+    </>
+  );
+};
+
 export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   participants,
   onApproveWishlist,
@@ -90,6 +105,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   // Export report states
   const [downloadingFormat, setDownloadingFormat] = useState<'pdf' | 'excel' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  // Navigation pending guard for Christmas Day Gift Tracker shortcut
+  const [isNavigatingToTracker, setIsNavigatingToTracker] = useState<boolean>(false);
 
   // Picture preview modal state
   const [previewImageModal, setPreviewImageModal] = useState<{
@@ -818,10 +836,23 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
             <Link
               href="/organizer/christmas-tracker"
-              className="inline-flex items-center gap-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-emerald-700 text-xs font-bold transition-colors shadow-xs"
+              aria-busy={isNavigatingToTracker}
+              aria-disabled={isNavigatingToTracker}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                  return;
+                }
+                if (isNavigatingToTracker) {
+                  e.preventDefault();
+                  return;
+                }
+                setIsNavigatingToTracker(true);
+              }}
+              className={`inline-flex items-center gap-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-emerald-700 text-xs font-bold transition-colors shadow-xs ${
+                isNavigatingToTracker ? 'opacity-80 cursor-wait pointer-events-none' : ''
+              }`}
             >
-              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
-              <span>Christmas Day Gift Tracker &rarr;</span>
+              <TrackerShortcutLabel isNavigating={isNavigatingToTracker} />
             </Link>
 
             <button

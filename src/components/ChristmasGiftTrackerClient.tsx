@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useCallback } from 'react';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import {
   Lock,
   Unlock,
@@ -145,6 +145,21 @@ const ThumbnailCell: React.FC<{
   );
 };
 
+const BackToMainPageContent: React.FC<{ isNavigating: boolean }> = ({ isNavigating }) => {
+  const { pending } = useLinkStatus();
+  const busy = isNavigating || pending;
+  return (
+    <>
+      {busy ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+      ) : (
+        <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+      )}
+      <span>{busy ? 'Opening Main Page...' : 'Back to Main Page'}</span>
+    </>
+  );
+};
+
 export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProps> = ({
   initialAuthenticated,
   initialRecords,
@@ -203,6 +218,9 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
   // Export download state
   const [downloadingFormat, setDownloadingFormat] = useState<'xlsx' | 'csv' | null>(null);
+
+  // Single-click navigation guard for Back to Main Page
+  const [isReturningHome, setIsReturningHome] = useState<boolean>(false);
 
   const rosterById = useMemo(
     () => new Map<string, TrackerRosterOption>(roster.map((r) => [r.id, r])),
@@ -658,10 +676,24 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
             </div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white bg-emerald-950/50 px-3 py-1.5 rounded-lg border border-emerald-800 transition-colors"
+              aria-label="Back to Main Page"
+              aria-busy={isReturningHome}
+              aria-disabled={isReturningHome}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                  return;
+                }
+                if (isReturningHome) {
+                  e.preventDefault();
+                  return;
+                }
+                setIsReturningHome(true);
+              }}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white bg-emerald-950/50 px-3 py-1.5 rounded-lg border border-emerald-800 transition-colors shrink-0 ${
+                isReturningHome ? 'opacity-80 cursor-wait pointer-events-none' : ''
+              }`}
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Catalog</span>
+              <BackToMainPageContent isNavigating={isReturningHome} />
             </Link>
           </div>
         </header>
@@ -757,11 +789,24 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-stone-300 hover:text-white bg-stone-800 hover:bg-stone-700 px-2.5 py-2 rounded-xl border border-stone-700 transition-colors shrink-0"
-              aria-label="Back to Family Catalog"
+              aria-label="Back to Main Page"
+              aria-busy={isReturningHome}
+              aria-disabled={isReturningHome}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                  return;
+                }
+                if (isReturningHome) {
+                  e.preventDefault();
+                  return;
+                }
+                setIsReturningHome(true);
+              }}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold text-stone-200 hover:text-white bg-stone-800 hover:bg-stone-700 px-3 py-2 rounded-xl border border-stone-700 transition-colors shrink-0 ${
+                isReturningHome ? 'opacity-80 cursor-wait pointer-events-none' : ''
+              }`}
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Catalog</span>
+              <BackToMainPageContent isNavigating={isReturningHome} />
             </Link>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
