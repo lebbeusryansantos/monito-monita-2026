@@ -830,7 +830,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
                 <span className="text-stone-400 text-[9px] sm:text-[10px] block uppercase font-bold">Submission Deadline</span>
-                <span className="font-bold text-stone-200 text-xs">Dec 20, 2026 • 11:59 PM PHT</span>
+                <span className="font-bold text-stone-200 text-xs">Dec 13, 2026 • 11:59 PM PHT</span>
               </div>
             </div>
 
@@ -888,7 +888,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
-                <strong>Local Development Mode:</strong> Supabase server credentials are not configured. Dashboard is displaying the local 29-participant roster in mock state.
+                <strong>Local Development Mode:</strong> Supabase server credentials are not configured. Dashboard is displaying the local 31-participant roster in mock state.
               </span>
             </div>
           </div>
@@ -954,7 +954,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               </span>
             </div>
             <p className="text-xs text-stone-500">
-              Generate official snapshots from the current database including all 29 family participants and live financial calculations.
+              Generate official snapshots from the current database including all {displayRecords.length} family participants and live financial calculations.
             </p>
           </div>
         </div>
@@ -1751,7 +1751,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 <input
                   type="text"
                   disabled
-                  value="Sunday, December 20, 2026 @ 11:59 PM PHT (Late entries accepted)"
+                  value="Sunday, December 13, 2026 @ 11:59 PM PHT (Late entries accepted)"
                   className="w-full px-3 py-2 rounded-lg bg-stone-100 border border-stone-300 text-stone-700 font-medium"
                 />
               </div>

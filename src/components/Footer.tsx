@@ -25,7 +25,7 @@ export const Footer: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-stone-600">
           <span>₱500 Gift Budget</span>
           <span className="text-stone-300">·</span>
-          <span>29 Participants</span>
+          <span>31 Participants</span>
           <span className="text-stone-300">·</span>
           <span>Family Gift Exchange</span>
         </div>

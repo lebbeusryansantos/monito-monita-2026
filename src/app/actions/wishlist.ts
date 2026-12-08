@@ -18,7 +18,7 @@ import {
 } from '../../lib/storage/imageService';
 
 /**
- * The 29 official participants registered across the 11 family groups.
+ * The 31 official participants registered across the 11 family groups.
  * Used for pre-validation format check before resolving against the authoritative database.
  */
 const VALID_PARTICIPANT_IDS = new Set([
@@ -33,13 +33,13 @@ const VALID_PARTICIPANT_IDS = new Set([
   // GRP E: Parañaque
   'p-almer', 'p-may',
   // GRP F: Macalinao-Garcia Family
-  'p-iggy', 'p-diane',
+  'p-iggy', 'p-diane', 'p-leah',
   // GRP G: Cainta
   'p-jun', 'p-tess', 'p-yha-nho', 'p-yhee-nha',
   // GRP H: Villanueva-Bacol
   'p-rj', 'p-yheen-yan', 'p-az',
   // GRP I: Egot-Villanueva Family
-  'p-yhee-nho', 'p-jean',
+  'p-yhee-nho', 'p-jean', 'p-eon',
   // GRP J: Mandaluyong V2
   'p-marit', 'p-roel',
   // GRP K: Cuevas-Villanueva Family
@@ -195,7 +195,7 @@ import {
 function validateAndSanitize(
   input: SubmitWishlistInput
 ): { isValid: true; sanitized: SanitizedWishlistPayload } | { isValid: false; error: string } {
-  // 1. Participant ID format verification against official 29-member roster set
+  // 1. Participant ID format verification against official 31-member roster set
   if (!input.participantId || typeof input.participantId !== 'string') {
     return { isValid: false, error: 'Participant identifier is required.' };
   }
@@ -1067,7 +1067,7 @@ export type UploadWishlistImageResult =
  * Server Action: Validates and uploads a single image for a participant's wishlist.
  *
  * Security & Integrity:
- * - Validates participantId against official 29-member roster.
+ * - Validates participantId against official 31-member roster.
  * - Rejects files exceeding 5 MB limit.
  * - Inspects actual magic bytes (rejects PDFs, SVGs, WebP, GIFs, etc. with descriptive messages).
  * - Decodes and re-encodes image using Sharp to strip malicious EXIF metadata (GPS, device info).

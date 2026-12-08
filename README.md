@@ -14,12 +14,12 @@ To provide a reliable, organized, and easy-to-use wishlist management platform f
 
 - **Organizer**:
   - Authenticates into the passphrase-protected Organizer Control Center (signed HttpOnly session cookie).
-  - Monitors submissions, submission timing (`On Time` / `Late`), and participant edit acknowledgments across the 29-member roster.
+  - Monitors submissions, submission timing (`On Time` / `Late`), and participant edit acknowledgments across the 31-member roster.
   - Adds or clears private organizer notes and can force-delete erroneous wishlists when needed.
   - Tracks confidential Revelation Day fulfillment ("Granted on Dec 25" status and "Picked By" donor assignment).
   - Generates official image-free PDF and 4-worksheet Excel reports.
 - **Participant**:
-  - Selects their pre-registered name from the 29-member roster (no participant PIN or password required) and confirms whether they are submitting/editing for themselves or on another member's behalf.
+  - Selects their pre-registered name from the 31-member roster (no participant PIN or password required) and confirms whether they are submitting/editing for themselves or on another member's behalf.
   - Submits or edits their single active gift request (or chooses the **Kahit Ano** option).
   - Browses the public family wishlist catalog and the dedicated `/rules` Rulebook page.
 
@@ -28,7 +28,7 @@ To provide a reliable, organized, and easy-to-use wishlist management platform f
 ## 3. Official 2026 Business Rules
 
 ### A. Identity & Access
-- **Pre-Registered Roster**: 29 pre-registered participants across 11 family groups. Participants cannot self-register arbitrary names.
+- **Pre-Registered Roster**: 31 pre-registered participants across 11 family groups. Participants cannot self-register arbitrary names.
 - **Honor-System Identity Confirmation**: No participant PIN is required. Before entering the submission or edit form, the user confirms whether they are the participant or assisting on the participant's behalf.
 - **Fulfillment Secrecy**: Organizer notes, edit acknowledgments, and Revelation Day audit fields ("Granted on Dec 25" and "Picked By") are strictly private to authenticated organizers.
 
@@ -58,10 +58,10 @@ To provide a reliable, organized, and easy-to-use wishlist management platform f
 
 | Parameter | Official 2026 Rule | Notes |
 | :--- | :--- | :--- |
-| **Submission Deadline** | Sunday, December 20, 2026 @ 11:59 PM PHT | Live countdown on homepage; no hard lockout |
+| **Submission Deadline** | Sunday, December 13, 2026 @ 11:59 PM PHT | Live countdown on homepage; no hard lockout |
 | **Late Submissions** | Accepted after deadline | Marked with a subtle `LATE` indicator |
 | **Revelation Day** | December 25, 2026 | Give three (3) clues before revealing your pick |
-| **Family Roster** | 11 family groups / 29 participants | Pre-registered official family roster |
+| **Family Roster** | 11 family groups / 31 participants | Pre-registered official family roster |
 
 ---
 

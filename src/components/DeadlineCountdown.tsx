@@ -29,7 +29,7 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
     return (
       <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/20 text-amber-200 text-xs font-bold border border-amber-400/30">
         <Clock className="w-3.5 h-3.5 shrink-0" />
-        <span>DECEMBER 20 DEADLINE</span>
+        <span>DECEMBER 13 DEADLINE</span>
       </div>
     );
   }
@@ -95,7 +95,7 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
 
       <div className="flex items-center gap-2 text-[11px] sm:text-xs text-emerald-100 self-end sm:self-auto bg-black/20 px-3 py-1.5 rounded-lg border border-white/10">
         <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-        <span>Deadline: Dec 20, 2026 at 11:59 PM PHT</span>
+        <span>Deadline: Dec 13, 2026 at 11:59 PM PHT</span>
       </div>
     </div>
   );

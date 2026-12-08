@@ -7,7 +7,7 @@ const PHP_CURRENCY_FORMAT = '"₱"#,##0.00;[Red]-"₱"#,##0.00;"₱"0.00';
 /**
  * Generates an editable 4-sheet Excel workbook (.xlsx) using ExcelJS.
  * Sheets:
- * 1. Official Wishlist (all 29 participants with formulas and frozen headers)
+ * 1. Official Wishlist (all 31 participants with formulas and frozen headers)
  * 2. Summary (aggregate statistics and budget audit)
  * 3. Group Summary (11 family groups with formulas and reconciliation)
  * 4. Organizer Tracking (Revelation Day event tracking snapshot)
@@ -219,7 +219,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       formula: `COUNTIF('Official Wishlist'!E2:E${lastDataRow}, "Not Submitted")`,
       result: data.totals.totalMissing,
       format: '#,##0',
-      note: 'Awaiting submission (deadline: Dec 20, 2026 11:59 PM PHT)',
+      note: 'Awaiting submission (deadline: Dec 13, 2026 11:59 PM PHT)',
     },
     {
       metric: 'Wishlist Submission Rate',
@@ -268,7 +268,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       formula: `COUNTIF('Official Wishlist'!Q2:Q${lastDataRow}, "Late")`,
       result: data.totals.totalLate,
       format: '#,##0',
-      note: 'Submitted after Dec 20, 2026 11:59:59 PM PHT',
+      note: 'Submitted after Dec 13, 2026 11:59:59 PM PHT',
     },
     {
       metric: 'Edited Wishlists',

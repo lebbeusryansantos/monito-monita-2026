@@ -70,7 +70,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  // Stats across the official 29-member roster
+  // Stats across the official 31-member roster
   const totalParticipants = participants.length;
   const submittedCount = useMemo(
     () => participants.filter((p) => !!p.activeWishlist).length,

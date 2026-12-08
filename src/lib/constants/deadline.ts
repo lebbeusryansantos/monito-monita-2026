@@ -2,14 +2,16 @@
  * Monito Monita 2026 - Central Submission Deadline Configuration
  *
  * Official Deadline:
- * Sunday, December 20, 2026, at 11:59 PM Philippine Time (Asia/Manila, UTC+8).
+ * Sunday, December 13, 2026, at 11:59 PM Philippine Time (Asia/Manila, UTC+8).
  *
  * Centrally defined so it can easily be modified for future years without
  * scattering hardcoded dates across multiple components.
  */
 
-export const SUBMISSION_DEADLINE_ISO = '2026-12-20T23:59:59+08:00';
-export const SUBMISSION_DEADLINE_LABEL = 'Sunday, December 20, 2026, 11:59 PM PHT';
+export const SUBMISSION_DEADLINE_ISO = '2026-12-13T23:59:59+08:00';
+export const SUBMISSION_DEADLINE_LABEL = 'Sunday, December 13, 2026, 11:59 PM PHT';
+export const SUBMISSION_DEADLINE_SHORT_DATE = 'Dec 13, 2026';
+export const SUBMISSION_DEADLINE_MONTH_DAY = 'Dec 13';
 
 export type SubmissionTiming = 'on_time' | 'late' | 'overdue' | 'waiting';
 

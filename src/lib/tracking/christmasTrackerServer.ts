@@ -189,7 +189,17 @@ export async function loadChristmasTrackingSnapshot(): Promise<
     }
 
     // 5. Build dynamic roster options and one master record per registered recipient
-    const roster: TrackerRosterOption[] = participantsData.map((p) => {
+    // Sort by family group code, then display_order so newly added members appear within their family group
+    const sortedParticipants = [...participantsData].sort((a, b) => {
+      const codeA = groupMap.get(a.family_group_id)?.code || a.family_group_id;
+      const codeB = groupMap.get(b.family_group_id)?.code || b.family_group_id;
+      const codeCmp = codeA.localeCompare(codeB);
+      if (codeCmp !== 0) return codeCmp;
+      if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+      return a.name.localeCompare(b.name);
+    });
+
+    const roster: TrackerRosterOption[] = sortedParticipants.map((p) => {
       const grp = groupMap.get(p.family_group_id) || { code: 'GRP ?', name: p.family_group_id };
       return {
         id: p.id,
@@ -200,7 +210,7 @@ export async function loadChristmasTrackingSnapshot(): Promise<
       };
     });
 
-    const records: ChristmasTrackingRecord[] = participantsData.map((p) => {
+    const records: ChristmasTrackingRecord[] = sortedParticipants.map((p) => {
       const grp = groupMap.get(p.family_group_id) || { code: 'GRP ?', name: p.family_group_id };
       const w = wishlistMap.get(p.id);
       const t = trackingMap.get(p.id);

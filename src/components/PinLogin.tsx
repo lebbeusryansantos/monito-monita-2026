@@ -81,7 +81,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({
               })}
             </select>
             <span className="text-[11px] text-stone-400 block">
-              All 29 registered members across 11 groups are listed.
+              All {participants.length} registered members across {groups.length} groups are listed.
             </span>
           </div>
 

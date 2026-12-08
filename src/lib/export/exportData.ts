@@ -129,7 +129,7 @@ export function formatPhilippineDateTime(iso: string | null | undefined): string
 /**
  * Retrieves the complete 2026 dataset for official exports.
  * Guaranteed:
- * - Includes all 29 official participants exactly once.
+ * - Includes all 31 official participants exactly once.
  * - Single source of truth for both PDF and Excel exports.
  * - Server-only execution.
  */
@@ -253,8 +253,18 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       fulfillmentMap.set(f.participant_id, f)
     );
 
-    // Map 29 participants into unified export rows
-    const participantRows: ExportParticipantRow[] = participantsData.map((p, index) => {
+    // Sort participants by family group code, then display_order so members stay grouped by family
+    const sortedParticipantsData = [...participantsData].sort((a, b) => {
+      const codeA = groupMap.get(a.family_group_id)?.code || a.family_group_id;
+      const codeB = groupMap.get(b.family_group_id)?.code || b.family_group_id;
+      const codeCmp = codeA.localeCompare(codeB);
+      if (codeCmp !== 0) return codeCmp;
+      if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+      return a.name.localeCompare(b.name);
+    });
+
+    // Map 31 participants into unified export rows
+    const participantRows: ExportParticipantRow[] = sortedParticipantsData.map((p, index) => {
       const grp = groupMap.get(p.family_group_id) || {
         code: 'GRP ?',
         name: p.family_group_id,

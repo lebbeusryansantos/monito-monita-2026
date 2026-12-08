@@ -161,8 +161,19 @@ export function mapDatabaseToUI(
     wishlistByParticipant.set(row.participant_id, item);
   });
 
-  // 3. Map participants
-  const participants: Participant[] = participantsRows.map((p) => {
+  // 3. Map participants ordered by family group code, then display_order (keeps newly added members grouped with their family)
+  const sortedParticipantsRows = [...participantsRows].sort((a, b) => {
+    const grpA = groupMap.get(a.family_group_id);
+    const grpB = groupMap.get(b.family_group_id);
+    const codeA = grpA?.code || a.family_group_id;
+    const codeB = grpB?.code || b.family_group_id;
+    const codeCmp = codeA.localeCompare(codeB);
+    if (codeCmp !== 0) return codeCmp;
+    if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+    return a.name.localeCompare(b.name);
+  });
+
+  const participants: Participant[] = sortedParticipantsRows.map((p) => {
     const grp = groupMap.get(p.family_group_id);
     return {
       id: p.id,

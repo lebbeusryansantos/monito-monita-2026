@@ -12,17 +12,17 @@ import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/s
 import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
 import { isSubmissionLate } from '../../lib/constants/deadline';
 
-// Official 29 Registered Participants Set
+// Official 31 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
   'p-ryan', 'p-aries', 'p-maribel', 'p-arianne',
   'p-ian', 'p-arnel', 'p-edna', 'p-ira',
   'p-aren', 'p-luisa',
   'p-john-mark', 'p-maine',
   'p-almer', 'p-may',
-  'p-iggy', 'p-diane',
+  'p-iggy', 'p-diane', 'p-leah',
   'p-jun', 'p-tess', 'p-yha-nho', 'p-yhee-nha',
   'p-rj', 'p-yheen-yan', 'p-az',
-  'p-yhee-nho', 'p-jean',
+  'p-yhee-nho', 'p-jean', 'p-eon',
   'p-marit', 'p-roel',
   'p-lorenz', 'p-hazel'
 ]);
@@ -199,7 +199,7 @@ export async function getOrganizerAuditDataAction(): Promise<
     // 1. Fetch all participants with their family groups
     const { data: participantsData, error: pError } = await client
       .from('participants')
-      .select('id, name, family_group_id, display_order, family_groups(name)')
+      .select('id, name, family_group_id, display_order, family_groups(code, name)')
       .order('display_order', { ascending: true });
 
     if (pError || !participantsData) {
@@ -318,7 +318,18 @@ export async function getOrganizerAuditDataAction(): Promise<
     const fulfillmentMap = new Map();
     (fulfillmentsData || []).forEach((f) => fulfillmentMap.set(f.participant_id, f));
 
-    const records: OrganizerAuditRecord[] = participantsData.map((p) => {
+    const sortedParticipants = [...participantsData].sort((a, b) => {
+      const grpA = Array.isArray(a.family_groups) ? a.family_groups[0] : a.family_groups;
+      const grpB = Array.isArray(b.family_groups) ? b.family_groups[0] : b.family_groups;
+      const codeA = grpA?.code || a.family_group_id;
+      const codeB = grpB?.code || b.family_group_id;
+      const codeCmp = codeA.localeCompare(codeB);
+      if (codeCmp !== 0) return codeCmp;
+      if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+      return a.name.localeCompare(b.name);
+    });
+
+    const records: OrganizerAuditRecord[] = sortedParticipants.map((p) => {
       const w = wishlistMap.get(p.id);
       const f = fulfillmentMap.get(p.id);
       const groupObj = Array.isArray(p.family_groups) ? p.family_groups[0] : p.family_groups;
@@ -558,7 +569,7 @@ export async function forceDeleteWishlistAction(
     };
   }
 
-  // 2. Validate participant identifier format against the official 29-member roster set
+  // 2. Validate participant identifier format against the official 31-member roster set
   if (!input.participantId || typeof input.participantId !== 'string') {
     return {
       success: false,

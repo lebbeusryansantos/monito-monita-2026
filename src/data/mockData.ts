@@ -138,6 +138,12 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     groupName: 'Macalinao-Garcia Family',
     pin: '1234',
   },
+  {
+    id: 'p-leah',
+    name: 'Leah',
+    groupId: 'macalinao-garcia',
+    groupName: 'Macalinao-Garcia Family',
+  },
 
   // --- GRP G: CAINTA ---
   {
@@ -206,6 +212,12 @@ export const INITIAL_PARTICIPANTS: Participant[] = [
     groupId: 'egot-villanueva',
     groupName: 'Egot-Villanueva Family',
     pin: '1234',
+  },
+  {
+    id: 'p-eon',
+    name: 'Eon',
+    groupId: 'egot-villanueva',
+    groupName: 'Egot-Villanueva Family',
   },
 
   // --- GRP J: MANDALUYONG V2 ---
