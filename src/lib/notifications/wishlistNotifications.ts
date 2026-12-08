@@ -1,4 +1,5 @@
 import 'server-only';
+import nodemailer from 'nodemailer';
 import { after } from 'next/server';
 import {
   buildWishlistNotificationEmail,
@@ -8,44 +9,79 @@ import {
 /**
  * Monito Monita 2026 — Server-Only Automated Wishlist Email Notification Service
  *
- * Provider: Resend REST API (https://api.resend.com/emails)
+ * Provider: Gmail SMTP via Nodemailer (smtp.gmail.com:465, SSL/TLS)
  * Required server-side environment variables (NEVER prefix with NEXT_PUBLIC_):
- *   - RESEND_API_KEY
- *   - NOTIFICATION_FROM_EMAIL
- *   - NOTIFICATION_RECIPIENTS (comma-separated recipient email addresses)
+ *   - GMAIL_SMTP_USER           (authenticated Gmail sender address)
+ *   - GMAIL_SMTP_APP_PASSWORD   (16-character Google App Password)
+ *   - NOTIFICATION_RECIPIENTS   (comma-separated recipient email addresses)
  *
  * Reliability & Safety Guarantees:
  * - Strictly server-only (`import 'server-only'`).
- * - Safely stays disabled when credentials, verified sender, or recipients are missing or placeholders.
- * - Uses both an in-process deduplication cache and Resend's native `Idempotency-Key` header
- *   so retries or repeated requests never send duplicate notifications for the same event.
- * - Retries transient network / 429 / 5xx failures with bounded exponential backoff.
- * - Never throws or causes a successful wishlist database mutation to fail or roll back.
+ * - Safely stays disabled when SMTP credentials or recipients are missing or placeholders.
+ * - Uses an in-process deduplication cache keyed by deterministic `eventId` so repeated
+ *   requests for the same event do not send duplicate emails.
+ * - Intentionally performs a single delivery attempt (no automatic retries) to prevent
+ *   unintentional duplicate emails over SMTP.
+ * - Never logs SMTP credentials and never throws or impacts successful wishlist saves/deletes.
  */
 
-const RESEND_EMAILS_ENDPOINT = 'https://api.resend.com/emails';
-const REQUEST_TIMEOUT_MS = 8000;
-const MAX_DELIVERY_ATTEMPTS = 3;
-const RETRY_DELAYS_MS = [300, 900];
+export const GMAIL_SMTP_HOST = 'smtp.gmail.com';
+export const GMAIL_SMTP_PORT = 465;
+export const GMAIL_SMTP_SECURE = true;
+
+const SMTP_CONNECTION_TIMEOUT_MS = 8000;
+const SMTP_GREETING_TIMEOUT_MS = 8000;
+const SMTP_SOCKET_TIMEOUT_MS = 10000;
 const DEDUPE_TTL_MS = 10 * 60 * 1000; // 10 minutes in-process deduplication window
 const DEDUPE_MAX_ENTRIES = 500;
 
 const EMAIL_ADDRESS_REGEX = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
-const NAMED_SENDER_REGEX = /^[^<>]+<\s*([^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)\s*>$/;
 
 const PLACEHOLDER_MARKERS = [
-  'your-resend-api-key',
-  'your_resend_api_key',
-  'your-verified-domain',
-  'your_verified_domain',
+  'your-gmail',
+  'your_gmail',
+  'your-email',
+  'your_email',
+  'your-app-password',
+  'your_app_password',
+  'xxxx',
   'example.com',
   'changeme',
 ];
 
+export interface GmailSmtpTransportOptions {
+  host: string;
+  port: number;
+  secure: boolean;
+  auth: {
+    user: string;
+    pass: string;
+  };
+  connectionTimeout: number;
+  greetingTimeout: number;
+  socketTimeout: number;
+}
+
+export interface SmtpMailMessage {
+  from: {
+    name: string;
+    address: string;
+  };
+  to: string[];
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export interface MinimalSmtpTransporter {
+  sendMail: (message: SmtpMailMessage) => Promise<{ messageId?: string }>;
+  close?: () => void;
+}
+
 export interface NotificationEnvConfig {
   configured: boolean;
-  apiKey?: string;
-  fromEmail?: string;
+  smtpUser?: string;
+  smtpAppPassword?: string;
   recipients: string[];
   issues: string[];
 }
@@ -61,8 +97,7 @@ export interface NotificationDeliveryResult {
 
 export interface NotificationDispatchDeps {
   env?: Record<string, string | undefined>;
-  fetchImpl?: typeof fetch;
-  sleepImpl?: (ms: number) => Promise<void>;
+  createTransportImpl?: (options: GmailSmtpTransportOptions) => MinimalSmtpTransporter;
   dedupeStore?: Map<string, number>;
 }
 
@@ -83,12 +118,10 @@ function containsPlaceholder(value: string): boolean {
   return PLACEHOLDER_MARKERS.some((marker) => lower.includes(marker));
 }
 
-function isValidSenderAddress(sender: string): boolean {
-  const trimmed = sender.trim();
-  if (!trimmed || containsPlaceholder(trimmed)) return false;
-  if (EMAIL_ADDRESS_REGEX.test(trimmed)) return true;
-  const namedMatch = trimmed.match(NAMED_SENDER_REGEX);
-  return Boolean(namedMatch && EMAIL_ADDRESS_REGEX.test(namedMatch[1]));
+function normalizeAppPassword(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  // Google displays 16-character App Passwords in 4-character groups separated by spaces
+  return raw.replace(/\s+/g, '').trim();
 }
 
 /**
@@ -128,33 +161,35 @@ export function parseNotificationRecipients(raw?: string): {
 }
 
 /**
- * Inspects and validates the server-side Resend notification environment variables.
- * Never returns or logs raw secrets in `issues`.
+ * Inspects and validates the server-side Gmail SMTP notification environment variables.
+ * Never exposes or logs raw credentials in `issues`.
  */
 export function getNotificationConfig(
   env: Record<string, string | undefined> = process.env
 ): NotificationEnvConfig {
   const issues: string[] = [];
 
-  const rawApiKey = (env.RESEND_API_KEY || '').trim();
-  const validApiKey =
-    Boolean(rawApiKey) &&
-    rawApiKey.startsWith('re_') &&
-    rawApiKey.length >= 16 &&
-    !containsPlaceholder(rawApiKey);
+  const rawUser = (env.GMAIL_SMTP_USER || '').trim();
+  const validUser =
+    Boolean(rawUser) && EMAIL_ADDRESS_REGEX.test(rawUser) && !containsPlaceholder(rawUser);
 
-  if (!rawApiKey) {
-    issues.push('RESEND_API_KEY is not set');
-  } else if (!validApiKey) {
-    issues.push('RESEND_API_KEY appears to be invalid or a placeholder');
+  if (!rawUser) {
+    issues.push('GMAIL_SMTP_USER is not set');
+  } else if (!validUser) {
+    issues.push('GMAIL_SMTP_USER is invalid or uses a placeholder address');
   }
 
-  const rawFrom = (env.NOTIFICATION_FROM_EMAIL || '').trim();
-  const validFrom = isValidSenderAddress(rawFrom);
-  if (!rawFrom) {
-    issues.push('NOTIFICATION_FROM_EMAIL is not set');
-  } else if (!validFrom) {
-    issues.push('NOTIFICATION_FROM_EMAIL is invalid or uses a placeholder domain');
+  const rawPassword = (env.GMAIL_SMTP_APP_PASSWORD || '').trim();
+  const normalizedPassword = normalizeAppPassword(rawPassword);
+  const validPassword =
+    Boolean(normalizedPassword) &&
+    normalizedPassword.length >= 8 &&
+    !containsPlaceholder(rawPassword);
+
+  if (!rawPassword) {
+    issues.push('GMAIL_SMTP_APP_PASSWORD is not set');
+  } else if (!validPassword) {
+    issues.push('GMAIL_SMTP_APP_PASSWORD appears to be invalid or a placeholder');
   }
 
   const { validRecipients, invalidEntries } = parseNotificationRecipients(
@@ -166,12 +201,12 @@ export function getNotificationConfig(
     issues.push(`NOTIFICATION_RECIPIENTS ignored ${invalidEntries.length} invalid address(es)`);
   }
 
-  const configured = validApiKey && validFrom && validRecipients.length > 0;
+  const configured = validUser && validPassword && validRecipients.length > 0;
 
   return {
     configured,
-    apiKey: configured ? rawApiKey : undefined,
-    fromEmail: configured ? rawFrom : undefined,
+    smtpUser: configured ? rawUser : undefined,
+    smtpAppPassword: configured ? normalizedPassword : undefined,
     recipients: validRecipients,
     issues,
   };
@@ -190,40 +225,44 @@ function pruneDedupeStore(store: Map<string, number>, nowMs: number): void {
   }
 }
 
-function sanitizeIdempotencyKey(eventId: string): string {
+function normalizeEventKey(eventId: string): string {
   return eventId
     .trim()
     .replace(/[^a-zA-Z0-9:._-]/g, '_')
     .slice(0, 250);
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sanitizeErrorMessage(err: unknown, secretToRedact?: string): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (secretToRedact && secretToRedact.length > 0) {
+    return raw.split(secretToRedact).join('[REDACTED]');
+  }
+  return raw;
 }
 
-function isRetryableHttpStatus(status: number): boolean {
-  return status === 408 || status === 429 || status >= 500;
+function defaultCreateTransport(options: GmailSmtpTransportOptions): MinimalSmtpTransporter {
+  return nodemailer.createTransport(options) as unknown as MinimalSmtpTransporter;
 }
 
 /**
- * Sends a single idempotent wishlist notification email to all configured recipients
- * via the Resend REST API.
+ * Sends a single wishlist notification email to all configured recipients via
+ * Gmail SMTP (`smtp.gmail.com:465`, SSL/TLS) using Nodemailer.
  *
- * Guaranteed never to throw — errors are captured, logged safely, and returned cleanly.
+ * - Single attempt only (no automatic retries) to avoid duplicate SMTP emails.
+ * - Guaranteed never to throw — errors are captured, sanitized, logged, and returned cleanly.
  */
 export async function sendWishlistNotification(
   event: WishlistNotificationEvent,
   deps: NotificationDispatchDeps = {}
 ): Promise<NotificationDeliveryResult> {
   const env = deps.env ?? process.env;
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const sleepImpl = deps.sleepImpl ?? defaultSleep;
+  const createTransportImpl = deps.createTransportImpl ?? defaultCreateTransport;
   const dedupeStore = deps.dedupeStore ?? getDefaultDedupeStore();
 
   const config = getNotificationConfig(env);
-  if (!config.configured || !config.apiKey || !config.fromEmail) {
+  if (!config.configured || !config.smtpUser || !config.smtpAppPassword) {
     console.info(
-      `[Wishlist Notifications] Skipped (${event.action} for ${event.participantName}): notification delivery is not fully configured (${config.issues.join('; ')}).`
+      `[Wishlist Notifications] Skipped (${event.action} for ${event.participantName}): Gmail SMTP notification delivery is not fully configured (${config.issues.join('; ')}).`
     );
     return {
       sent: false,
@@ -234,11 +273,11 @@ export async function sendWishlistNotification(
     };
   }
 
-  const idempotencyKey = sanitizeIdempotencyKey(event.eventId);
+  const eventKey = normalizeEventKey(event.eventId);
   const nowMs = Date.now();
   pruneDedupeStore(dedupeStore, nowMs);
 
-  const existingTimestamp = dedupeStore.get(idempotencyKey);
+  const existingTimestamp = dedupeStore.get(eventKey);
   if (existingTimestamp && nowMs - existingTimestamp <= DEDUPE_TTL_MS) {
     console.info(
       `[Wishlist Notifications] Suppressed duplicate event (${event.action} for ${event.participantName}).`
@@ -248,127 +287,75 @@ export async function sendWishlistNotification(
       status: 'duplicate',
       attempts: 0,
       recipientsCount: config.recipients.length,
-      reason: 'Duplicate event suppressed by idempotency guard',
+      reason: 'Duplicate event suppressed by in-process deduplication guard',
     };
   }
 
-  // Reserve the event key before network dispatch to block concurrent duplicates
-  dedupeStore.set(idempotencyKey, nowMs);
+  // Reserve the event key before attempting SMTP dispatch to prevent concurrent or repeated sends
+  dedupeStore.set(eventKey, nowMs);
 
   const rendered = buildWishlistNotificationEmail(event);
-  let lastErrorReason = 'Unknown delivery error';
+  let transporter: MinimalSmtpTransporter | null = null;
 
-  for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
-    const controller = new AbortController();
-    const timeoutHandle = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    transporter = createTransportImpl({
+      host: GMAIL_SMTP_HOST,
+      port: GMAIL_SMTP_PORT,
+      secure: GMAIL_SMTP_SECURE,
+      auth: {
+        user: config.smtpUser,
+        pass: config.smtpAppPassword,
+      },
+      connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
+      greetingTimeout: SMTP_GREETING_TIMEOUT_MS,
+      socketTimeout: SMTP_SOCKET_TIMEOUT_MS,
+    });
 
-    try {
-      const response = await fetchImpl(RESEND_EMAILS_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify({
-          from: config.fromEmail,
-          to: config.recipients,
-          subject: rendered.subject,
-          html: rendered.html,
-          text: rendered.text,
-        }),
-        signal: controller.signal,
-      });
+    const info = await transporter.sendMail({
+      from: {
+        name: 'Monito Monita 2026',
+        address: config.smtpUser,
+      },
+      to: config.recipients,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+    });
 
-      clearTimeout(timeoutHandle);
+    const messageId = typeof info?.messageId === 'string' ? info.messageId : undefined;
+    console.info(
+      `[Wishlist Notifications] Sent ${event.action} alert for ${event.participantName} via Gmail SMTP to ${config.recipients.length} recipient(s).`
+    );
 
-      if (response.ok) {
-        let messageId: string | undefined;
-        try {
-          const json = (await response.json()) as { id?: string };
-          messageId = typeof json?.id === 'string' ? json.id : undefined;
-        } catch {
-          // Non-fatal if provider response body is empty
-        }
+    return {
+      sent: true,
+      status: 'sent',
+      attempts: 1,
+      recipientsCount: config.recipients.length,
+      messageId,
+    };
+  } catch (err: unknown) {
+    const safeError = sanitizeErrorMessage(err, config.smtpAppPassword);
+    console.error(
+      `[Wishlist Notifications] Gmail SMTP delivery failed for ${event.action} (${event.participantName}): ${safeError}`
+    );
 
-        console.info(
-          `[Wishlist Notifications] Sent ${event.action} alert for ${event.participantName} to ${config.recipients.length} recipient(s).`
-        );
-        return {
-          sent: true,
-          status: 'sent',
-          attempts: attempt,
-          recipientsCount: config.recipients.length,
-          messageId,
-        };
-      }
-
-      let providerMessage = `HTTP ${response.status}`;
+    return {
+      sent: false,
+      status: 'failed',
+      attempts: 1,
+      recipientsCount: config.recipients.length,
+      reason: safeError,
+    };
+  } finally {
+    if (transporter && typeof transporter.close === 'function') {
       try {
-        const errJson = (await response.json()) as { message?: string; name?: string };
-        if (errJson?.message) {
-          providerMessage = `HTTP ${response.status}: ${errJson.message}`;
-        }
+        transporter.close();
       } catch {
-        // Ignore body parse failure
+        // Ignore cleanup close errors
       }
-
-      lastErrorReason = providerMessage;
-
-      if (!isRetryableHttpStatus(response.status) || attempt === MAX_DELIVERY_ATTEMPTS) {
-        console.error(
-          `[Wishlist Notifications] Delivery failed for ${event.action} (${event.participantName}) on attempt ${attempt}/${MAX_DELIVERY_ATTEMPTS}: ${providerMessage}`
-        );
-        dedupeStore.delete(idempotencyKey);
-        return {
-          sent: false,
-          status: 'failed',
-          attempts: attempt,
-          recipientsCount: config.recipients.length,
-          reason: lastErrorReason,
-        };
-      }
-
-      const backoffMs = RETRY_DELAYS_MS[attempt - 1] ?? 900;
-      console.warn(
-        `[Wishlist Notifications] Transient error (${providerMessage}) on attempt ${attempt}/${MAX_DELIVERY_ATTEMPTS}; retrying in ${backoffMs}ms.`
-      );
-      await sleepImpl(backoffMs);
-    } catch (err: unknown) {
-      clearTimeout(timeoutHandle);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      lastErrorReason = errMsg;
-
-      if (attempt === MAX_DELIVERY_ATTEMPTS) {
-        console.error(
-          `[Wishlist Notifications] Network/runtime error for ${event.action} (${event.participantName}) after ${attempt} attempts: ${errMsg}`
-        );
-        dedupeStore.delete(idempotencyKey);
-        return {
-          sent: false,
-          status: 'failed',
-          attempts: attempt,
-          recipientsCount: config.recipients.length,
-          reason: lastErrorReason,
-        };
-      }
-
-      const backoffMs = RETRY_DELAYS_MS[attempt - 1] ?? 900;
-      console.warn(
-        `[Wishlist Notifications] Transient network error (${errMsg}) on attempt ${attempt}/${MAX_DELIVERY_ATTEMPTS}; retrying in ${backoffMs}ms.`
-      );
-      await sleepImpl(backoffMs);
     }
   }
-
-  dedupeStore.delete(idempotencyKey);
-  return {
-    sent: false,
-    status: 'failed',
-    attempts: MAX_DELIVERY_ATTEMPTS,
-    recipientsCount: config.recipients.length,
-    reason: lastErrorReason,
-  };
 }
 
 /**
