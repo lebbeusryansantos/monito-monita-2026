@@ -6,13 +6,13 @@ A modern, mobile-responsive web application designed to make our family's annual
 
 What started as a spreadsheet-based family activity became an opportunity to build a real-world software solution. Monito Monita 2026 brings wishlist management, gift budgeting, family browsing, organizer tools, and automated notifications into one centralized platform, while preserving the traditional in-person name-draw ceremony.
 
-\<p align="center">
-&#x20; \<a href="[https://monito-monita-2026.vercel.app/](https://monito-monita-2026.vercel.app/)">\<strong>🌐 Visit the Live Website\</strong>\</a>
-&#x20; \&nbsp; | \&nbsp;
-&#x20; \<a href="[https://monito-monita-2026.vercel.app/rules](https://monito-monita-2026.vercel.app/rules)">\<strong>📖 Official Rulebook\</strong>\</a>
-&#x20; \&nbsp; | \&nbsp;
-&#x20; \<a href="[https://monito-monita-2026.vercel.app/updates](https://monito-monita-2026.vercel.app/updates)">\<strong>📝 Updates & Change History\</strong>\</a>
-\</p>
+<p align="center">
+  <a href="https://monito-monita-2026.vercel.app/"><strong>🌐 Visit the Live Website</strong></a>
+  &nbsp; | &nbsp;
+  <a href="https://monito-monita-2026.vercel.app/rules"><strong>📖 Official Rulebook</strong></a>
+  &nbsp; | &nbsp;
+  <a href="https://monito-monita-2026.vercel.app/updates"><strong>📝 Updates &amp; Change History</strong></a>
+</p>
 
 ---
 
@@ -543,4 +543,10 @@ Monito Monita 2026 brings technology into the preparation and organization of ou
 
 **Built with purpose, developed through problem-solving, and made for family.**
 
-\<p align="center">   \<strong>🎄 Monito Monita 2026\</strong>   \<br />   \<a href="[https://monito-monita-2026.vercel.app/](https://monito-monita-2026.vercel.app/)">Visit the Live Application\</a>   \<br />\<br />   \<sub>A real-world application built to solve a real-world problem.\</sub> \</p>
+<p align="center">
+  <strong>🎄 Monito Monita 2026</strong>
+  <br />
+  <a href="https://monito-monita-2026.vercel.app/">Visit the Live Application</a>
+  <br /><br />
+  <sub>A real-world application built to solve a real-world problem.</sub>
+</p>
