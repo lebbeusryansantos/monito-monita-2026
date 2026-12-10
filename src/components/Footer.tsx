@@ -6,7 +6,7 @@ import { BookOpen, History } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="mt-8 sm:mt-16 border-t border-[#e5ded3] bg-white/85 backdrop-blur-xs text-stone-600 py-8 sm:py-10 px-4 sm:px-6 pb-24 sm:pb-10 transition-colors">
+    <footer className="mt-8 sm:mt-16 border-t border-[#e5ded3] bg-white/85 backdrop-blur-xs text-stone-600 py-8 sm:py-10 px-4 sm:px-6 pb-10 transition-colors">
       <div className="max-w-4xl mx-auto flex flex-col items-center text-center space-y-4">
         {/* Title & Edition Badge */}
         <div className="flex flex-wrap items-center justify-center gap-2">

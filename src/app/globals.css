@@ -16,14 +16,14 @@
   html {
     -webkit-text-size-adjust: 100%;
     touch-action: manipulation;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   body {
     background-color: var(--festive-cream);
     color: #1f2937;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-x: hidden;
+    overflow-x: clip;
     max-width: 100vw;
     -webkit-overflow-scrolling: touch;
   }

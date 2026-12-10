@@ -27,8 +27,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${outfit.variable} h-full`}>
-      <body className="min-h-full flex flex-col font-sans antialiased text-stone-800 bg-[#FAF7F2] overflow-x-hidden selection:bg-amber-200 selection:text-stone-900">
+    <html lang="en" className={outfit.variable}>
+      <body className="min-h-screen flex flex-col font-sans antialiased text-stone-800 bg-[#FAF7F2] overflow-x-clip selection:bg-amber-200 selection:text-stone-900">
         {children}
       </body>
     </html>

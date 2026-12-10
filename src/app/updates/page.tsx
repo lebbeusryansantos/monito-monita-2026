@@ -29,64 +29,66 @@ export default function UpdatesPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2]">
-      {/* Top Festive Announcement Bar & Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#e5ded3] shadow-xs">
-        <div className="bg-[#0f4c3a] text-amber-200 text-[11px] sm:text-xs py-1.5 px-3 sm:px-4 font-medium tracking-wide flex items-center justify-between overflow-hidden">
-          <div className="flex items-center gap-1.5 sm:gap-2 mx-auto sm:mx-0 truncate">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse shrink-0" />
-            <span className="truncate">
-              <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> •{' '}
-              <span className="hidden xs:inline">
-                Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> •{' '}
-              </span>
-              Revelation: <strong>Dec 25</strong>
+      {/* Top Festive Announcement Bar — scrolls away so sticky header stays compact */}
+      <div className="bg-[#0f4c3a] text-amber-200 text-[11px] sm:text-xs py-1.5 px-3 sm:px-4 font-medium tracking-wide flex items-center justify-between overflow-hidden">
+        <div className="flex items-center gap-1.5 sm:gap-2 mx-auto sm:mx-0 truncate">
+          <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span className="truncate">
+            <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> •{' '}
+            <span className="hidden sm:inline">
+              Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> •{' '}
             </span>
-          </div>
-          <div className="hidden sm:flex items-center gap-3 text-emerald-100 text-xs shrink-0">
-            <span>Public Development Record</span>
-            <span>•</span>
-            <span className="text-amber-300 font-semibold">Change History</span>
-          </div>
+            Revelation: <strong>Dec 25</strong>
+          </span>
         </div>
+        <div className="hidden sm:flex items-center gap-3 text-emerald-100 text-xs shrink-0">
+          <span>Public Development Record</span>
+          <span>•</span>
+          <span className="text-amber-300 font-semibold">Change History</span>
+        </div>
+      </div>
 
+      {/* Compact Sticky Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#e5ded3] shadow-xs">
         {/* Navigation Bar */}
         <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
+          <div className="flex items-center justify-between h-14 sm:h-16 gap-3">
             {/* Logo */}
-            <Link href="/" className="flex items-center gap-2 sm:gap-3 group min-w-0">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#991b1b] to-[#7f1d1d] flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform shrink-0">
+            <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#991b1b] to-[#7f1d1d] flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform shrink-0">
                 <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200" />
               </div>
-              <div className="min-w-0">
+              <div className="leading-tight">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-extrabold text-base sm:text-lg text-stone-900 tracking-tight whitespace-nowrap">
+                  <span className="font-extrabold text-[15px] sm:text-base lg:text-lg text-stone-900 tracking-tight whitespace-nowrap">
                     Monito Monita
                   </span>
-                  <span className="bg-amber-100 text-amber-800 text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.2 rounded-full border border-amber-300 shrink-0">
+                  <span className="bg-amber-100 text-amber-800 text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full border border-amber-300 shrink-0 leading-none">
                     2026
                   </span>
                 </div>
-                <p className="text-[10px] sm:text-[11px] text-stone-500 font-medium truncate hidden sm:block">
+                <p className="text-[11px] text-stone-500 font-medium whitespace-nowrap hidden sm:block mt-0.5">
                   Pamilya Christmas Gift Exchange
                 </p>
               </div>
             </Link>
 
             {/* Quick Navigation Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Link
                 href="/rules"
-                className="hidden xs:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-1.5 rounded-xl border border-stone-200 transition-colors cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5 text-amber-600" />
                 <span>Rulebook</span>
               </Link>
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-3 py-1.5 rounded-xl border border-stone-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-2.5 sm:px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to Main Page</span>
+                <span className="hidden sm:inline">Back to Main Page</span>
+                <span className="sm:hidden">Main Page</span>
               </Link>
             </div>
           </div>
