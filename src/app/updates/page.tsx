@@ -16,6 +16,7 @@ import {
   CHANGELOG_ENTRIES,
   getChangelogSummaryStats,
 } from '../../data/changelog';
+import { SUBMISSION_DEADLINE_MONTH_DAY } from '../../lib/constants/deadline';
 
 export const metadata: Metadata = {
   title: 'Updates & Change History | Monito Monita 2026',
@@ -36,7 +37,7 @@ export default function UpdatesPage() {
             <span className="truncate">
               <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> •{' '}
               <span className="hidden xs:inline">
-                Deadline: <strong>Dec 13</strong> •{' '}
+                Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> •{' '}
               </span>
               Revelation: <strong>Dec 25</strong>
             </span>

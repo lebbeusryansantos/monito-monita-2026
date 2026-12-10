@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Gift, ShieldCheck, UserCheck, Sparkles, LogOut, BookOpen, History } from 'lucide-react';
 import { Participant } from '../types';
+import { SUBMISSION_DEADLINE_MONTH_DAY } from '../lib/constants/deadline';
 
 interface NavbarProps {
   activeTab: 'catalog' | 'submit' | 'organizer';
@@ -32,7 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2 mx-auto sm:mx-0 truncate">
             <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse shrink-0" />
             <span className="truncate">
-              <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> • <span className="hidden xs:inline">Deadline: <strong>Dec 13</strong> • </span>Revelation: <strong>Dec 25</strong>
+              <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> • <span className="hidden xs:inline">Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> • </span>Revelation: <strong>Dec 25</strong>
             </span>
           </div>
           <div className="hidden sm:flex items-center gap-3 text-emerald-100 text-xs shrink-0">

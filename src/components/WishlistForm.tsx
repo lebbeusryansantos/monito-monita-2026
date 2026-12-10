@@ -1066,6 +1066,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <p className="text-xs text-stone-500">
             ₱500 gift budget · Family Gift Exchange
           </p>
+          <div className="pt-2">
+            <DeadlineCountdown variant="compact" />
+          </div>
         </div>
 
         {/* Current Approval Status Badge */}

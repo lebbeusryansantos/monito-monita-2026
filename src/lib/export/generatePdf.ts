@@ -81,7 +81,7 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
   // Subtle subtitle line
   doc.setFontSize(7);
   doc.text(
-    'FOR HEAD ORGANIZER & SECRETARY USE ONLY  •  CONFIDENTIAL  •  Official Deadline: Dec 13, 2026 at 11:59:59 PM PHT',
+    'FOR HEAD ORGANIZER & SECRETARY USE ONLY  •  CONFIDENTIAL  •  Official Deadline: Dec 11, 2026 at 11:59:59 PM PHT',
     sideMargin,
     14.5
   );
@@ -357,7 +357,7 @@ export async function generateOfficialWishlistPdf(data: ExportReportData): Promi
 
     // Line 1: Official Deadline Footnote & Monochrome Status Legend
     doc.text(
-      'Official Submission Deadline: Sunday, December 13, 2026, at 11:59:59 PM PHT (Asia/Manila). Status Labels: [ORIGINAL] unedited, [EDITED] participant-modified, [LATE] submitted after deadline.',
+      'Official Submission Deadline: Friday, December 11, 2026, at 11:59:59 PM PHT (Asia/Manila). Status Labels: [ORIGINAL] unedited, [EDITED] participant-modified, [LATE] submitted after deadline.',
       sideMargin,
       pageHeight - 7.8
     );

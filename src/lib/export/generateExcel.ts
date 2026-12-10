@@ -219,7 +219,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       formula: `COUNTIF('Official Wishlist'!E2:E${lastDataRow}, "Not Submitted")`,
       result: data.totals.totalMissing,
       format: '#,##0',
-      note: 'Awaiting submission (deadline: Dec 13, 2026 11:59 PM PHT)',
+      note: 'Awaiting submission (deadline: Dec 11, 2026 11:59 PM PHT)',
     },
     {
       metric: 'Wishlist Submission Rate',
@@ -268,7 +268,7 @@ export async function generateOfficialWishlistExcel(data: ExportReportData): Pro
       formula: `COUNTIF('Official Wishlist'!Q2:Q${lastDataRow}, "Late")`,
       result: data.totals.totalLate,
       format: '#,##0',
-      note: 'Submitted after Dec 13, 2026 11:59:59 PM PHT',
+      note: 'Submitted after Dec 11, 2026 11:59:59 PM PHT',
     },
     {
       metric: 'Edited Wishlists',

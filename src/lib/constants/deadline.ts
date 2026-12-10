@@ -2,16 +2,18 @@
  * Monito Monita 2026 - Central Submission Deadline Configuration
  *
  * Official Deadline:
- * Sunday, December 13, 2026, at 11:59 PM Philippine Time (Asia/Manila, UTC+8).
+ * Friday, December 11, 2026, at 11:59 PM Philippine Time (Asia/Manila, UTC+8).
  *
- * Centrally defined so it can easily be modified for future years without
- * scattering hardcoded dates across multiple components.
+ * Centrally defined so all server-side late-submission checks, countdown timers,
+ * navigation bars, Rulebook labels, Organizer Dashboard, and exports stay in sync.
  */
 
-export const SUBMISSION_DEADLINE_ISO = '2026-12-13T23:59:59+08:00';
-export const SUBMISSION_DEADLINE_LABEL = 'Sunday, December 13, 2026, 11:59 PM PHT';
-export const SUBMISSION_DEADLINE_SHORT_DATE = 'Dec 13, 2026';
-export const SUBMISSION_DEADLINE_MONTH_DAY = 'Dec 13';
+export const SUBMISSION_DEADLINE_ISO = '2026-12-11T23:59:59+08:00';
+export const SUBMISSION_DEADLINE_LABEL = 'Friday, December 11, 2026, 11:59 PM PHT';
+export const SUBMISSION_DEADLINE_SHORT_DATE = 'Dec 11, 2026';
+export const SUBMISSION_DEADLINE_MONTH_DAY = 'Dec 11';
+export const SUBMISSION_DEADLINE_PASSED_MESSAGE =
+  'DEADLINE PASSED — LATE SUBMISSIONS STILL ACCEPTED';
 
 export type SubmissionTiming = 'on_time' | 'late' | 'overdue' | 'waiting';
 
@@ -21,9 +23,14 @@ export interface DeadlineRemaining {
   isPassed: boolean;
   totalMs: number;
   days: number;
+  /** Total remaining whole hours (can exceed 24 when >1 day remains), used for HOURS : MINUTES : SECONDS display. */
+  totalHours: number;
+  /** Remaining hours within the current day (0-23). */
   hours: number;
   minutes: number;
   seconds: number;
+  /** Zero-padded HOURS:MINUTES:SECONDS string (e.g., "26:04:59" or "00:00:00" when passed). */
+  formattedHms: string;
   urgency: UrgencyLevel;
   countdownDisplay: string;
 }
@@ -35,9 +42,17 @@ export function getManilaNow(date: Date = new Date()): Date {
   return date;
 }
 
+function padTwo(value: number): string {
+  return String(Math.max(0, Math.floor(value))).padStart(2, '0');
+}
+
 /**
- * Calculates the dynamic remaining time between the given date and the deadline.
- * Handles countdown formatting and post-deadline transition.
+ * Calculates the dynamic remaining time between the given date and the official
+ * Philippine Time deadline (`SUBMISSION_DEADLINE_ISO`).
+ *
+ * - Never returns negative values once the deadline is reached.
+ * - Computes `totalHours` (all remaining hours), `minutes` (0-59), and `seconds` (0-59)
+ *   for consistent `HOURS : MINUTES : SECONDS` display across all visitor time zones.
  */
 export function getDeadlineRemaining(now: Date = new Date()): DeadlineRemaining {
   const deadlineMs = new Date(SUBMISSION_DEADLINE_ISO).getTime();
@@ -49,18 +64,22 @@ export function getDeadlineRemaining(now: Date = new Date()): DeadlineRemaining 
       isPassed: true,
       totalMs: 0,
       days: 0,
+      totalHours: 0,
       hours: 0,
       minutes: 0,
       seconds: 0,
+      formattedHms: '00:00:00',
       urgency: 'overdue',
-      countdownDisplay: 'Submission deadline has passed. Late submissions are still accepted.',
+      countdownDisplay: SUBMISSION_DEADLINE_PASSED_MESSAGE,
     };
   }
 
-  const seconds = Math.floor((diffMs / 1000) % 60);
-  const minutes = Math.floor((diffMs / (1000 * 60)) % 60);
-  const hours = Math.floor((diffMs / (1000 * 60 * 60)) % 24);
-  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const totalHours = Math.floor(totalSeconds / 3600);
+  const hours = totalHours % 24;
+  const days = Math.floor(totalHours / 24);
 
   // Determine urgency progression:
   // - > 7 days: normal (Yellow)
@@ -73,27 +92,19 @@ export function getDeadlineRemaining(now: Date = new Date()): DeadlineRemaining 
     urgency = 'approaching';
   }
 
-  // Format countdown string
-  let countdownDisplay: string;
-  if (days > 1) {
-    countdownDisplay = `${days} DAYS BEFORE DEADLINE`;
-  } else if (days === 1) {
-    countdownDisplay = `1 DAY, ${hours} ${hours === 1 ? 'HOUR' : 'HOURS'} BEFORE DEADLINE`;
-  } else if (hours > 0) {
-    countdownDisplay = `${hours} ${hours === 1 ? 'HOUR' : 'HOURS'}, ${minutes} ${minutes === 1 ? 'MIN' : 'MINS'} BEFORE DEADLINE`;
-  } else {
-    countdownDisplay = `${minutes} ${minutes === 1 ? 'MIN' : 'MINS'}, ${seconds} ${seconds === 1 ? 'SEC' : 'SECS'} BEFORE DEADLINE`;
-  }
+  const formattedHms = `${padTwo(totalHours)}:${padTwo(minutes)}:${padTwo(seconds)}`;
 
   return {
     isPassed: false,
     totalMs: diffMs,
     days,
+    totalHours,
     hours,
     minutes,
     seconds,
+    formattedHms,
     urgency,
-    countdownDisplay,
+    countdownDisplay: `${formattedHms} REMAINING`,
   };
 }
 

@@ -20,11 +20,14 @@ import {
 } from 'lucide-react';
 import { Footer } from '../../components/Footer';
 import { BackToTopButton } from '../../components/BackToTopButton';
+import {
+  SUBMISSION_DEADLINE_SHORT_DATE,
+} from '../../lib/constants/deadline';
 
 export const metadata: Metadata = {
   title: 'Monito Monita 2026 Rulebook | Official Rules & Guidelines',
   description:
-    'Official rules and guidelines for Monito Monita 2026 Christmas Gift Exchange. ₱500 budget, single-choice wishlist, Kahit Ano rules, and December 13 deadline.',
+    'Official rules and guidelines for Monito Monita 2026 Christmas Gift Exchange. ₱500 budget, single-choice wishlist, Kahit Ano rules, and December 11 deadline.',
 };
 
 export default function RulesPage() {
@@ -121,7 +124,7 @@ export default function RulesPage() {
             </div>
             <div className="bg-emerald-950/60 p-2.5 rounded-xl border border-emerald-800">
               <span className="text-[10px] text-amber-300 font-bold block uppercase tracking-wider">Deadline</span>
-              <strong className="text-white text-sm">Dec 13, 2026</strong>
+              <strong className="text-white text-sm">{SUBMISSION_DEADLINE_SHORT_DATE}</strong>
               <span className="text-[10px] text-emerald-200 block">11:59 PM PHT</span>
             </div>
             <div className="bg-emerald-950/60 p-2.5 rounded-xl border border-emerald-800">
@@ -478,7 +481,7 @@ export default function RulesPage() {
           <div className="bg-amber-100/70 border border-amber-300 rounded-xl p-4 text-xs text-amber-950 space-y-1 text-center sm:text-left">
             <div className="flex items-center justify-center sm:justify-start gap-1.5 font-black text-amber-950 text-sm">
               <Clock className="w-4 h-4 text-amber-800 shrink-0" />
-              <span>Official Deadline: Sunday, December 13, 2026, at 11:59 PM (Philippine Time)</span>
+              <span>Official Deadline: Friday, December 11, 2026, at 11:59 PM (Philippine Time)</span>
             </div>
             <p className="leading-relaxed">
               A live countdown is displayed on the website to help everyone keep track of the remaining time.
@@ -611,7 +614,7 @@ export default function RulesPage() {
             </div>
             <div className="bg-stone-50 p-3 rounded-xl border border-stone-200">
               <strong className="text-stone-900 block mb-0.5">7. Follow the Deadline</strong>
-              <span className="text-stone-600">Submit on or before Sunday, Dec 13, 2026, 11:59 PM PHT.</span>
+              <span className="text-stone-600">Submit on or before Friday, Dec 11, 2026, 11:59 PM PHT.</span>
             </div>
             <div className="bg-stone-50 p-3 rounded-xl border border-stone-200">
               <strong className="text-stone-900 block mb-0.5">8. Cooperate with Organizers</strong>

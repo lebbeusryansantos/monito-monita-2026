@@ -171,7 +171,7 @@ The application follows the family's established Monito Monita guidelines.
 | Subsidized Budget   | ₱500 per participant            |
 | Active Wishlist     | One per participant             |
 | Maximum Quantity    | 10                              |
-| Submission Deadline | December 13, 2026, 11:59 PM PHT |
+| Submission Deadline | December 11, 2026, 11:59 PM PHT |
 | Late Submissions    | Accepted and marked accordingly |
 | Revelation Day      | December 25, 2026               |
 

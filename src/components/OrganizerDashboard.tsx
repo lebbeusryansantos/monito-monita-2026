@@ -28,7 +28,11 @@ import {
   X,
 } from 'lucide-react';
 import { Participant } from '../types';
-import { SUBMISSION_DEADLINE_ISO, formatPhilippineTimestamp } from '../lib/constants/deadline';
+import {
+  SUBMISSION_DEADLINE_ISO,
+  SUBMISSION_DEADLINE_SHORT_DATE,
+  formatPhilippineTimestamp,
+} from '../lib/constants/deadline';
 import {
   loginOrganizerAction,
   logoutOrganizerAction,
@@ -830,7 +834,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
                 <span className="text-stone-400 text-[9px] sm:text-[10px] block uppercase font-bold">Submission Deadline</span>
-                <span className="font-bold text-stone-200 text-xs">Dec 13, 2026 • 11:59 PM PHT</span>
+                <span className="font-bold text-stone-200 text-xs">{SUBMISSION_DEADLINE_SHORT_DATE} • 11:59 PM PHT</span>
               </div>
             </div>
 
@@ -1751,7 +1755,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 <input
                   type="text"
                   disabled
-                  value="Sunday, December 13, 2026 @ 11:59 PM PHT (Late entries accepted)"
+                  value="Friday, December 11, 2026 @ 11:59 PM PHT (Late entries accepted)"
                   className="w-full px-3 py-2 rounded-lg bg-stone-100 border border-stone-300 text-stone-700 font-medium"
                 />
               </div>
