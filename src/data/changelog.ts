@@ -105,6 +105,47 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-10-submission-countdown-and-responsive-nav',
+    dateLabel: 'December 10, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Improved Submission Experience and Responsive Navigation',
+    summary:
+      'Updated the official wishlist submission deadline with a live hours-minutes-seconds countdown, kept submissions open after the deadline, and fixed navigation spacing and sticky scrolling across desktop, iPad, and mobile devices.',
+    changes: [
+      {
+        category: 'changed',
+        title: 'Updated Official Submission Deadline',
+        description:
+          'Updated the official wishlist submission deadline to Friday, December 11, 2026, at 11:59 PM Philippine Time across the homepage, wishlist form, Rulebook, Organizer Dashboard, and exported reports, while keeping submissions and edits open after the deadline.',
+      },
+      {
+        category: 'added',
+        title: 'Live Hours, Minutes & Seconds Countdown',
+        description:
+          'Added a prominent live countdown timer on the homepage and a compact timer inside the wishlist form showing the remaining hours, minutes, and seconds in Philippine Time, switching to a friendly "DEADLINE REACHED — SUBMISSIONS ARE STILL OPEN!" message once the deadline arrives.',
+      },
+      {
+        category: 'fixed',
+        title: 'iPad Branding and Navigation Overlap',
+        description:
+          'Fixed a layout issue on iPad screens where the Wishlists navigation button overlapped with the Monito Monita branding, restoring clear spacing in both portrait and landscape orientations.',
+      },
+      {
+        category: 'improved',
+        title: 'Responsive Navigation for Desktop, Tablet, and Mobile',
+        description:
+          'Refined header layouts for every screen size: desktop displays all main links cleanly, tablet and iPad portrait keep Wishlists and My Wishlist easy to tap with secondary links in a More menu, and mobile uses a single compact top header with an accessible collapsible menu drawer.',
+      },
+      {
+        category: 'improved',
+        title: 'Sticky Top Navigation While Scrolling',
+        description:
+          'Improved the top navigation bar so key actions stay smoothly accessible at the top of the screen while scrolling across desktop browsers, phones, and iPad Safari without covering page content.',
+      },
+    ],
+  },
+  {
     id: '2026-12-08-automated-email-notifications',
     dateLabel: 'December 8, 2026',
     monthGroup: 'December 2026',
