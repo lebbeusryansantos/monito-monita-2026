@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { UserCheck } from 'lucide-react';
+import { UserCheck, FileEdit, ArrowRight, X, CheckCircle2 } from 'lucide-react';
 import { Navbar } from './Navbar';
 import { FamilyCatalog } from './FamilyCatalog';
 import { PinLogin } from './PinLogin';
@@ -11,6 +11,11 @@ import { OrganizerDashboard } from './OrganizerDashboard';
 import { Footer } from './Footer';
 import { Participant, WishlistItem, FamilyGroup } from '../types';
 import type { CatalogDataSource } from '../lib/data/catalog';
+import {
+  findMostRecentLocalDraft,
+  WishlistDraftRecord,
+} from '../lib/drafts/wishlistDraft';
+import { formatPhilippineTimestamp } from '../lib/constants/deadline';
 
 interface HomeClientProps {
   initialParticipants: Participant[];
@@ -43,6 +48,17 @@ export const HomeClient: React.FC<HomeClientProps> = ({
 
   // Feature 3: Active editor acknowledgment tracked per participant
   const [activeAcknowledgment, setActiveAcknowledgment] = useState<Record<string, 'self' | 'behalf'>>({});
+
+  // Draft Resume Prompt (reassuring banner when returning to an unfinished draft on this browser)
+  const [resumableDraft, setResumableDraft] = useState<{
+    participant: Participant;
+    draft: WishlistDraftRecord;
+  } | null>(null);
+  const [dismissedResumePrompt, setDismissedResumePrompt] = useState<boolean>(false);
+  const [draftSavedNotice, setDraftSavedNotice] = useState<{
+    participantName: string;
+    syncedToServer: boolean;
+  } | null>(null);
 
   // Compute counts
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
@@ -100,6 +116,26 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
+
+  // Detect any unfinished local draft so returning participants can immediately resume where they left off
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const found = findMostRecentLocalDraft(participants);
+      setResumableDraft(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [participants, activeTab]);
+
+  const handleSaveAndFinishLater = (participantName: string, syncedToServer: boolean) => {
+    setDraftSavedNotice({ participantName, syncedToServer });
+    setDismissedResumePrompt(false);
+    setActiveTab('catalog');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
 
   // Handle participant selection from screen ("Choose Your Name")
   const handleLoginSuccess = (p: Participant) => {
@@ -183,7 +219,9 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       return copy;
     });
 
-    // 4. Set prominent success notification banner for the catalog
+    // 4. Clear any draft notice and set prominent success notification banner for the catalog
+    setDraftSavedNotice(null);
+    setResumableDraft(null);
     setSubmissionSuccessNotification({
       participantName,
       giftName: item.giftName,
@@ -339,6 +377,94 @@ export const HomeClient: React.FC<HomeClientProps> = ({
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 pb-8">
+        {/* Draft Saved Reassurance Banner (shown right after clicking Save and Finish Later) */}
+        {activeTab === 'catalog' && draftSavedNotice && (
+          <div
+            role="status"
+            className="mb-5 bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold text-amber-950">
+                  Draft saved for {draftSavedNotice.participantName}!
+                </p>
+                <p className="text-xs text-amber-900 mt-0.5">
+                  {draftSavedNotice.syncedToServer
+                    ? 'Your unfinished wishlist is saved privately and will not appear in the family catalog until you submit. You can come back anytime—even on another device—to finish.'
+                    : 'Your unfinished wishlist is saved privately on this device and will not appear in the family catalog until you submit.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+              {resumableDraft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSavedNotice(null);
+                    handleOpenSubmitWishlist(resumableDraft.participant);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <span>Resume Wishlist</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDraftSavedNotice(null)}
+                aria-label="Dismiss draft saved notice"
+                className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Welcome Back / Continue Unfinished Draft Prompt (shown on returning visits) */}
+        {resumableDraft &&
+          !draftSavedNotice &&
+          !dismissedResumePrompt &&
+          (activeTab === 'catalog' || (activeTab === 'submit' && (!currentParticipant || !isAuthorizedToEdit))) && (
+            <div
+              role="status"
+              className="mb-5 bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs sm:text-sm text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-[#0f4c3a] shrink-0 mt-0.5">
+                  <FileEdit className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="font-extrabold text-emerald-950">
+                    Welcome back, {resumableDraft.participant.name}! You have an unfinished wishlist.
+                  </p>
+                  <p className="text-xs text-emerald-800 mt-0.5">
+                    Continue where you left off (saved {formatPhilippineTimestamp(resumableDraft.draft.updatedAt)}). Drafts stay private until you submit.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => handleOpenSubmitWishlist(resumableDraft.participant)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                >
+                  <span>Continue Draft</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedResumePrompt(true)}
+                  aria-label="Dismiss continue draft banner"
+                  className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
         {activeTab === 'catalog' && (
           <FamilyCatalog
             participants={participants}
@@ -367,6 +493,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 onBackToCatalog={() => setActiveTab('catalog')}
                 onLogout={handleSwitchParticipant}
                 onSubmissionSuccess={handleSubmissionSuccess}
+                onSaveAndFinishLater={handleSaveAndFinishLater}
                 initialEditorAcknowledgment={activeAcknowledgment[currentParticipant.id]}
               />
             ) : (

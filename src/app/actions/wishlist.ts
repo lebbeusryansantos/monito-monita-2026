@@ -758,6 +758,13 @@ export async function submitWishlistAction(
         };
       }
 
+      // Clear any private unfinished draft strictly after confirmed DB insert (non-blocking)
+      try {
+        await client.from('wishlist_drafts').delete().eq('participant_id', sanitized.participantId);
+      } catch {
+        // Ignore if draft does not exist or migration is pending
+      }
+
       revalidatePath('/');
 
       // Trigger non-blocking ADD email notification strictly after confirmed DB insert
@@ -1020,6 +1027,13 @@ export async function submitWishlistAction(
       } catch (cleanErr) {
         console.error('[Wishlist Action Error] Failed to delete previous image from storage:', cleanErr);
       }
+    }
+
+    // Clear any private unfinished draft strictly after confirmed DB update (non-blocking)
+    try {
+      await client.from('wishlist_drafts').delete().eq('participant_id', sanitized.participantId);
+    } catch {
+      // Ignore if draft does not exist or migration is pending
     }
 
     revalidatePath('/');

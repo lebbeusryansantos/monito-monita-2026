@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Gift,
   Sparkles,
@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   ExternalLink,
-  Tag,
   ArrowLeft,
   Clock,
   RotateCcw,
@@ -17,10 +16,12 @@ import {
   X,
   Lock,
   Upload,
-  Image as ImageIcon,
   Trash2,
   RefreshCw,
   BookOpen,
+  Save,
+  CloudOff,
+  FileEdit,
 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 import {
@@ -29,6 +30,24 @@ import {
   ExistingWishlistSummary,
   SubmitWishlistInput,
 } from '../app/actions/wishlist';
+import {
+  getWishlistDraftAction,
+  saveWishlistDraftAction,
+  deleteWishlistDraftAction,
+} from '../app/actions/draft';
+import {
+  DRAFT_STEP_LABELS,
+  WishlistDraftFields,
+  WishlistDraftRecord,
+  chooseFresherDraft,
+  clearLocalDraft,
+  computeNextRelevantStep,
+  hasMeaningfulDraftChanges,
+  isDraftSupersededByPublished,
+  readLocalDraft,
+  sanitizeDraftFields,
+  writeLocalDraft,
+} from '../lib/drafts/wishlistDraft';
 import { isGeneralPreference, normalizeOptionalText } from '../lib/utils/preference';
 import {
   isNA,
@@ -46,6 +65,7 @@ interface WishlistFormProps {
   onBackToCatalog: () => void;
   onLogout: () => void;
   onSubmissionSuccess?: (item: WishlistItem, isOverwrite: boolean) => void;
+  onSaveAndFinishLater?: (participantName: string, syncedToServer: boolean) => void;
   initialEditorAcknowledgment?: 'self' | 'behalf';
 }
 
@@ -55,6 +75,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
   onBackToCatalog,
   onLogout,
   onSubmissionSuccess,
+  onSaveAndFinishLater,
   initialEditorAcknowledgment,
 }) => {
   const existing = participant.activeWishlist;
@@ -103,6 +124,27 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     message: string;
     isMockFallback?: boolean;
   } | null>(null);
+
+  // Draft Autosave & Resume State
+  type DraftSaveState = 'idle' | 'loading' | 'saving' | 'saved' | 'local_only' | 'error';
+  const [isDraftHydrated, setIsDraftHydrated] = useState<boolean>(false);
+  const [draftSaveState, setDraftSaveState] = useState<DraftSaveState>('loading');
+  const [draftLastSavedAt, setDraftLastSavedAt] = useState<string | null>(null);
+  const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
+  const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
+  const [isSavingAndLeaving, setIsSavingAndLeaving] = useState<boolean>(false);
+  const [showDiscardDraftModal, setShowDiscardDraftModal] = useState<boolean>(false);
+  const [isDiscardingDraft, setIsDiscardingDraft] = useState<boolean>(false);
+  const [resumedDraftBanner, setResumedDraftBanner] = useState<{
+    updatedAt: string;
+    resumeStep: number;
+    source: 'server' | 'local';
+  } | null>(null);
+
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveSeqRef = useRef<number>(0);
+  const lastPersistedSignatureRef = useRef<string>('');
+  const suppressNextAutosaveRef = useRef<boolean>(false);
 
   // Field DOM References for Auto-focus on invalid fields
   const giftNameInputRef = useRef<HTMLInputElement>(null);
@@ -168,9 +210,345 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     isQuantityValid &&
     isNotesValid;
 
-  // Scroll to document top on mount so users land at the very top of the form
+  // Focus and smoothly scroll to a specific step (1..7) when resuming a draft
+  const focusStep = useCallback((step: number) => {
+    const target =
+      step === 1
+        ? giftNameInputRef.current
+        : step === 2
+          ? specificationsInputRef.current
+          : step === 3
+            ? procurementSourceInputRef.current
+            : step === 4
+              ? unitPriceInputRef.current
+              : step === 5
+                ? quantityInputRef.current
+                : step === 6
+                  ? notesInputRef.current
+                  : rulesCheckboxRef.current;
+
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!target.disabled) {
+        target.focus({ preventScroll: true });
+      }
+    }
+  }, []);
+
+  // Build current sanitized draft snapshot from live form state
+  const currentDraftFields = useMemo<WishlistDraftFields>(() => {
+    const raw: WishlistDraftFields = {
+      giftName,
+      unitPriceInput: unitPrice,
+      quantity,
+      isSurprise,
+      specifications,
+      procurementSource,
+      notes,
+      agreedToRules,
+      lastStep: 1,
+      baseWishlistId: existing?.id ?? null,
+    };
+    const sanitized = sanitizeDraftFields(raw);
+    return {
+      ...sanitized,
+      lastStep: computeNextRelevantStep(sanitized),
+    };
+  }, [
+    giftName,
+    unitPrice,
+    quantity,
+    isSurprise,
+    specifications,
+    procurementSource,
+    notes,
+    agreedToRules,
+    existing?.id,
+  ]);
+
+  const currentDraftSignature = useMemo(
+    () => JSON.stringify(currentDraftFields),
+    [currentDraftFields]
+  );
+
+  // Core server + local draft persistence helper (used by debounced autosave, retry, and Save & Finish Later)
+  const persistDraftNow = useCallback(
+    async (
+      fields: WishlistDraftFields,
+      options?: { force?: boolean }
+    ): Promise<{ ok: boolean; syncedToServer: boolean; updatedAt?: string; errorMessage?: string }> => {
+      const signature = JSON.stringify(fields);
+      if (!options?.force && signature === lastPersistedSignatureRef.current && draftSaveState === 'saved') {
+        return { ok: true, syncedToServer: true, updatedAt: draftLastSavedAt ?? undefined };
+      }
+
+      const seq = ++saveSeqRef.current;
+      const localTimestamp = new Date().toISOString();
+      const localRecord: WishlistDraftRecord = {
+        ...fields,
+        participantId: participant.id,
+        updatedAt: localTimestamp,
+        syncedToServer: false,
+      };
+
+      // Always write local backup first so sudden tab close or network drop never loses typing
+      writeLocalDraft(localRecord);
+      setHasSavedDraft(true);
+      setDraftSaveState('saving');
+      setDraftSaveError(null);
+
+      try {
+        const res = await saveWishlistDraftAction({
+          participantId: participant.id,
+          ...fields,
+        });
+
+        // Ignore stale out-of-order responses
+        if (seq !== saveSeqRef.current) {
+          return { ok: true, syncedToServer: res.success };
+        }
+
+        if (res.success) {
+          const syncedRecord: WishlistDraftRecord = {
+            ...res.draft,
+            syncedToServer: true,
+          };
+          writeLocalDraft(syncedRecord);
+          lastPersistedSignatureRef.current = signature;
+          setDraftLastSavedAt(res.draft.updatedAt);
+          setDraftSaveState('saved');
+          setDraftSaveError(null);
+          setHasSavedDraft(true);
+          return { ok: true, syncedToServer: true, updatedAt: res.draft.updatedAt };
+        }
+
+        if (res.code === 'UNCONFIGURED' || res.code === 'MIGRATION_PENDING') {
+          lastPersistedSignatureRef.current = signature;
+          setDraftLastSavedAt(localTimestamp);
+          setDraftSaveState('local_only');
+          setDraftSaveError(null);
+          return { ok: true, syncedToServer: false, updatedAt: localTimestamp };
+        }
+
+        setDraftSaveState('error');
+        setDraftSaveError(res.message || 'Unable to save. Please try again.');
+        return {
+          ok: false,
+          syncedToServer: false,
+          errorMessage: res.message || 'Unable to save. Please try again.',
+        };
+      } catch {
+        if (seq !== saveSeqRef.current) {
+          return { ok: false, syncedToServer: false };
+        }
+        const errMsg = 'Unable to save. Please check your connection and try again.';
+        setDraftSaveState('error');
+        setDraftSaveError(errMsg);
+        return { ok: false, syncedToServer: false, errorMessage: errMsg };
+      }
+    },
+    [participant.id, draftSaveState, draftLastSavedAt]
+  );
+
+  // Hydrate unfinished draft on mount (merges server draft and local recovery safely)
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    let cancelled = false;
+
+    const loadDraft = async () => {
+      setDraftSaveState('loading');
+      const localDraft = readLocalDraft(participant.id);
+      let serverDraft: WishlistDraftRecord | null = null;
+      let serverStorageAvailable = true;
+
+      try {
+        const serverRes = await getWishlistDraftAction(participant.id);
+        if (serverRes.success) {
+          serverDraft = serverRes.draft;
+          serverStorageAvailable = serverRes.storageMode === 'supabase';
+        } else {
+          serverStorageAvailable = false;
+        }
+      } catch {
+        serverStorageAvailable = false;
+      }
+
+      if (cancelled) return;
+
+      // Filter out drafts superseded by a newer published wishlist save
+      const validServerDraft =
+        serverDraft &&
+        !isDraftSupersededByPublished(serverDraft, existing) &&
+        hasMeaningfulDraftChanges(serverDraft, existing)
+          ? serverDraft
+          : null;
+
+      const validLocalDraft =
+        localDraft &&
+        !isDraftSupersededByPublished(localDraft, existing) &&
+        hasMeaningfulDraftChanges(localDraft, existing)
+          ? localDraft
+          : null;
+
+      if (localDraft && !validLocalDraft) {
+        clearLocalDraft(participant.id);
+      }
+
+      const resolved = chooseFresherDraft(validServerDraft, validLocalDraft);
+
+      if (resolved.draft && resolved.source) {
+        const restored = resolved.draft;
+        suppressNextAutosaveRef.current = true;
+        setIsSurprise(restored.isSurprise);
+        setGiftName(restored.giftName);
+        setUnitPrice(restored.unitPriceInput);
+        setQuantity(restored.quantity);
+        setSpecifications(restored.specifications);
+        setProcurementSource(restored.procurementSource);
+        setNotes(restored.notes);
+        setAgreedToRules(restored.agreedToRules);
+
+        const resumeStep = computeNextRelevantStep(restored);
+        const restoredSignature = JSON.stringify(
+          sanitizeDraftFields({
+            ...restored,
+            lastStep: resumeStep,
+            baseWishlistId: existing?.id ?? null,
+          })
+        );
+        lastPersistedSignatureRef.current = resolved.needsServerSync ? '' : restoredSignature;
+        setHasSavedDraft(true);
+        setDraftLastSavedAt(restored.updatedAt);
+        setDraftSaveState(
+          resolved.needsServerSync
+            ? 'saving'
+            : serverStorageAvailable && resolved.source === 'server'
+              ? 'saved'
+              : restored.syncedToServer
+                ? 'saved'
+                : 'local_only'
+        );
+        setResumedDraftBanner({
+          updatedAt: restored.updatedAt,
+          resumeStep,
+          source: resolved.source,
+        });
+
+        // Keep local cache aligned with fresher server draft
+        if (resolved.source === 'server') {
+          writeLocalDraft({ ...restored, syncedToServer: true });
+        }
+
+        // Scroll smoothly to the step where the participant left off
+        setTimeout(() => {
+          if (!cancelled) {
+            focusStep(resumeStep);
+          }
+        }, 120);
+
+        // If local draft was newer (e.g. offline edit before closing), sync it to server now
+        if (resolved.needsServerSync && serverStorageAvailable) {
+          void persistDraftNow(
+            sanitizeDraftFields({
+              ...restored,
+              lastStep: resumeStep,
+              baseWishlistId: existing?.id ?? null,
+            }),
+            { force: true }
+          );
+        }
+      } else {
+        setDraftSaveState('idle');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+
+      setIsDraftHydrated(true);
+    };
+
+    void loadDraft();
+    return () => {
+      cancelled = true;
+    };
+    // Intentionally runs once per mounted participant form instance (WishlistForm is keyed by participant.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [participant.id]);
+
+  // Debounced Autosave (1500ms server debounce + immediate local backup on meaningful changes)
+  useEffect(() => {
+    if (!isDraftHydrated || isSubmitting || confirmedSuccess || isDiscardingDraft) {
+      return;
+    }
+
+    if (suppressNextAutosaveRef.current) {
+      suppressNextAutosaveRef.current = false;
+      return;
+    }
+
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+
+    if (!hasMeaningfulDraftChanges(currentDraftFields, existing)) {
+      return;
+    }
+
+    if (currentDraftSignature === lastPersistedSignatureRef.current) {
+      return;
+    }
+
+    // Immediate synchronous local backup so closing the browser mid-debounce never loses progress
+    writeLocalDraft({
+      ...currentDraftFields,
+      participantId: participant.id,
+      updatedAt: new Date().toISOString(),
+      syncedToServer: false,
+    });
+    setHasSavedDraft(true);
+
+    autosaveTimerRef.current = setTimeout(() => {
+      void persistDraftNow(currentDraftFields);
+    }, 1500);
+
+    return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
+  }, [
+    isDraftHydrated,
+    isSubmitting,
+    confirmedSuccess,
+    isDiscardingDraft,
+    currentDraftFields,
+    currentDraftSignature,
+    existing,
+    participant.id,
+    persistDraftNow,
+  ]);
+
+  // Automatically retry failed draft saves when internet connection returns
+  useEffect(() => {
+    const handleOnline = () => {
+      if (
+        isDraftHydrated &&
+        draftSaveState === 'error' &&
+        hasMeaningfulDraftChanges(currentDraftFields, existing)
+      ) {
+        void persistDraftNow(currentDraftFields, { force: true });
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [isDraftHydrated, draftSaveState, currentDraftFields, existing, persistDraftNow]);
+
+  // Clean up any pending debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+      }
+    };
   }, []);
 
   // If form becomes incomplete or invalid after agreement was checked, uncheck it automatically
@@ -277,17 +655,114 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     stagedImageUrlRef.current = undefined;
   };
 
-  // Warn before leaving the page if unsaved changes exist
+  // Flush synchronous local snapshot and warn only if a server save is still pending or failed
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty && !isSubmitting && !confirmedSuccess) {
-        e.preventDefault();
-        e.returnValue = '';
+      if (isSubmitting || confirmedSuccess) return;
+      if (hasMeaningfulDraftChanges(currentDraftFields, existing)) {
+        // Ensure latest keystrokes are written locally before tab closes
+        if (currentDraftSignature !== lastPersistedSignatureRef.current) {
+          writeLocalDraft({
+            ...currentDraftFields,
+            participantId: participant.id,
+            updatedAt: new Date().toISOString(),
+            syncedToServer: false,
+          });
+        }
+        // Warn only when changes haven't finished saving yet or failed to sync
+        if (
+          draftSaveState === 'saving' ||
+          draftSaveState === 'error' ||
+          currentDraftSignature !== lastPersistedSignatureRef.current
+        ) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty, isSubmitting, confirmedSuccess]);
+  }, [
+    isSubmitting,
+    confirmedSuccess,
+    currentDraftFields,
+    currentDraftSignature,
+    existing,
+    participant.id,
+    draftSaveState,
+  ]);
+
+  // Explicit "Save and Finish Later" action (never publishes wishlist, never triggers email notification)
+  const handleSaveAndFinishLater = async () => {
+    if (isSubmitting || isSavingAndLeaving) return;
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+
+    if (!hasMeaningfulDraftChanges(currentDraftFields, existing)) {
+      onBackToCatalog();
+      return;
+    }
+
+    setIsSavingAndLeaving(true);
+    const result = await persistDraftNow(currentDraftFields, { force: true });
+    setIsSavingAndLeaving(false);
+
+    if (result.ok) {
+      if (onSaveAndFinishLater) {
+        onSaveAndFinishLater(participant.name, result.syncedToServer);
+      } else {
+        onBackToCatalog();
+      }
+    }
+  };
+
+  // Explicit Discard Draft action (removes server + local draft only; never affects published wishlist)
+  const handleConfirmDiscardDraft = async () => {
+    if (isDiscardingDraft) return;
+    setIsDiscardingDraft(true);
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+
+    try {
+      await deleteWishlistDraftAction(participant.id);
+    } catch {
+      // Proceed to clear local draft even if network is offline
+    }
+    clearLocalDraft(participant.id);
+
+    const baseSurprise = existing?.isSurprise ?? false;
+    const baseGiftName = baseSurprise ? existing?.giftName || 'Kahit ano' : existing?.giftName ?? '';
+    const basePrice = existing ? (existing.isSurprise ? '500' : existing.unitPrice.toString()) : '500';
+    const baseQty = existing?.isSurprise ? 1 : (existing?.quantity ?? 1);
+    const baseSpecs = existing ? (baseSurprise ? '' : (existing.specifications ?? 'N/A')) : '';
+    const baseProc = existing ? (baseSurprise ? '' : (existing.procurementSource ?? 'N/A')) : '';
+    const baseNotes = existing ? (existing.notes ?? 'N/A') : '';
+
+    suppressNextAutosaveRef.current = true;
+    setIsSurprise(baseSurprise);
+    setGiftName(baseGiftName);
+    setUnitPrice(basePrice);
+    setQuantity(baseQty);
+    setSpecifications(baseSpecs);
+    setProcurementSource(baseProc);
+    setNotes(baseNotes);
+    setAgreedToRules(false);
+    setValidationErrors({});
+    setTouched({});
+    setHasSavedDraft(false);
+    setDraftLastSavedAt(null);
+    setDraftSaveState('idle');
+    setDraftSaveError(null);
+    setResumedDraftBanner(null);
+    lastPersistedSignatureRef.current = '';
+    setShowDiscardDraftModal(false);
+    setIsDiscardingDraft(false);
+    giftNameInputRef.current?.focus();
+  };
 
   // Handle Reset button action (does not modify database; prompts if form is dirty)
   const handleReset = () => {
@@ -825,6 +1300,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             : imageResolution.imageUrl || previewUrl || undefined;
 
           // Fallback to local in-memory component state update
+          if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+          clearLocalDraft(participant.id);
+          setHasSavedDraft(false);
+          setResumedDraftBanner(null);
           const fallbackItem: WishlistItem = {
             id: `w-${participant.id}-${Date.now()}`,
             participantId: participant.id,
@@ -841,6 +1320,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             status: 'approved',
             submittedAt: new Date().toISOString(),
           };
+          if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+          clearLocalDraft(participant.id);
+          setHasSavedDraft(false);
+          setResumedDraftBanner(null);
           onSaveWishlist(fallbackItem);
           if (onSubmissionSuccess) {
             setIsSubmitting(false);
@@ -866,7 +1349,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         return;
       }
 
-      // Success confirmed by Supabase database write
+      // Success confirmed by Supabase database write — clear local draft backup
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      clearLocalDraft(participant.id);
+      setHasSavedDraft(false);
+      setResumedDraftBanner(null);
+      setDraftSaveState('idle');
       onSaveWishlist(result.item);
       if (onSubmissionSuccess) {
         setIsSubmitting(false);
@@ -961,6 +1449,10 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
             updatedAt: new Date().toISOString(),
             isEdited: true,
           };
+          if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+          clearLocalDraft(participant.id);
+          setHasSavedDraft(false);
+          setResumedDraftBanner(null);
           onSaveWishlist(fallbackItem);
           setPendingOverwrite(null);
           if (onSubmissionSuccess) {
@@ -997,7 +1489,12 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         return;
       }
 
-      // Overwrite confirmed and successfully written
+      // Overwrite confirmed and successfully written — clear local draft backup
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      clearLocalDraft(participant.id);
+      setHasSavedDraft(false);
+      setResumedDraftBanner(null);
+      setDraftSaveState('idle');
       onSaveWishlist(result.item);
       setPendingOverwrite(null);
       if (onSubmissionSuccess) {
@@ -1066,6 +1563,9 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           <p className="text-xs text-stone-500">
             ₱500 gift budget · Family Gift Exchange
           </p>
+          <p className="text-xs text-emerald-800 font-medium mt-1">
+            Your progress is saved as you go. You can come back anytime to finish your wishlist.
+          </p>
           <div className="pt-2">
             <DeadlineCountdown variant="compact" />
           </div>
@@ -1097,8 +1597,107 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                 : `✓ Acknowledged: editing on ${participant.name}'s behalf`}
             </span>
           )}
+
+          {/* Subtle Live Autosave Status Indicator */}
+          <div
+            role="status"
+            aria-live="polite"
+            className="pt-1 flex flex-wrap items-center sm:justify-end gap-1.5 text-[11px]"
+          >
+            {draftSaveState === 'loading' && (
+              <span className="inline-flex items-center gap-1 text-stone-500">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Checking saved draft...</span>
+              </span>
+            )}
+            {draftSaveState === 'saving' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200 font-semibold">
+                <Loader2 className="w-3 h-3 animate-spin text-[#0f4c3a]" />
+                <span>Saving...</span>
+              </span>
+            )}
+            {draftSaveState === 'saved' && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold"
+                title={draftLastSavedAt ? `Last saved ${formatPhilippineTimestamp(draftLastSavedAt)}` : undefined}
+              >
+                <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                <span>Draft saved</span>
+              </span>
+            )}
+            {draftSaveState === 'local_only' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+                <Save className="w-3 h-3 text-amber-700" />
+                <span>Saved on this device</span>
+              </span>
+            )}
+            {draftSaveState === 'error' && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-semibold">
+                <CloudOff className="w-3 h-3 text-rose-600 shrink-0" />
+                <span>{draftSaveError || 'Unable to save. Please try again.'}</span>
+                <button
+                  type="button"
+                  onClick={() => void persistDraftNow(currentDraftFields, { force: true })}
+                  className="underline font-bold text-rose-900 hover:text-rose-700 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </span>
+            )}
+            {hasSavedDraft && draftSaveState !== 'saving' && (
+              <button
+                type="button"
+                onClick={() => setShowDiscardDraftModal(true)}
+                className="text-[11px] font-semibold text-stone-500 hover:text-rose-700 underline underline-offset-2 cursor-pointer"
+              >
+                Discard draft
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Welcome Back / Resume Draft Banner */}
+      {resumedDraftBanner && (
+        <div
+          role="status"
+          className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-[#0f4c3a] shrink-0 mt-0.5">
+              <FileEdit className="w-4 h-4" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="font-extrabold text-emerald-950 text-xs sm:text-sm">
+                Welcome back! You have an unfinished wishlist. Continue where you left off.
+              </p>
+              <p className="text-[11px] text-emerald-800 leading-relaxed">
+                Restored from your private draft ({formatPhilippineTimestamp(resumedDraftBanner.updatedAt)}).
+                {existing
+                  ? ' Your published wishlist remains unchanged in the catalog until you click Update & Save Wishlist.'
+                  : ' Your draft is private and will not appear in the family catalog until you submit.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => focusStep(resumedDraftBanner.resumeStep)}
+              className="px-3 py-1.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              Continue at {DRAFT_STEP_LABELS[resumedDraftBanner.resumeStep] || 'Draft'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDiscardDraftModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 hover:border-rose-200 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Discard Draft
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Server Error Alert Banner */}
       {serverError && (
@@ -1785,20 +2384,20 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           )}
         </div>
 
-        {/* Action Buttons: Reset, Back to Top, and Submit */}
+        {/* Action Buttons: Reset, Save & Finish Later, Top, and Primary Submit */}
         <div className="pt-4 border-t border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <span className="text-xs text-stone-500 text-center sm:text-left order-2 sm:order-1">
-            Your wishlist will appear in the family catalog immediately upon saving.
+            Final submission publishes your wishlist to the family catalog. Drafts stay private.
           </span>
 
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 order-1 sm:order-2">
             {/* Reset Button */}
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isSavingAndLeaving}
               onClick={handleReset}
-              className={`px-4 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-1.5 cursor-pointer ${
-                isSubmitting
+              className={`px-3.5 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-1.5 cursor-pointer ${
+                isSubmitting || isSavingAndLeaving
                   ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed'
                   : 'bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 hover:border-rose-300 active:scale-95'
               }`}
@@ -1808,15 +2407,40 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
               <span>Reset</span>
             </button>
 
+            {/* Secondary Action: Save and Finish Later */}
+            <button
+              type="button"
+              disabled={isSubmitting || isSavingAndLeaving}
+              onClick={() => void handleSaveAndFinishLater()}
+              className={`px-4 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all border shadow-xs flex items-center justify-center gap-1.5 ${
+                isSubmitting || isSavingAndLeaving
+                  ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300 cursor-pointer active:scale-95'
+              }`}
+              title="Save your unfinished draft privately and return later"
+            >
+              {isSavingAndLeaving ? (
+                <>
+                  <Loader2 className="w-4 h-4 text-amber-700 animate-spin" />
+                  <span>Saving Draft...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4 text-amber-700" />
+                  <span>Save and Finish Later</span>
+                </>
+              )}
+            </button>
+
             {/* Back to Top Button */}
             <BackToTopButton variant="inline" label="Top" />
 
-            {/* Submit Button */}
+            {/* Primary Submit Button */}
             <button
               type="submit"
-              disabled={!isFormCompleteAndValid || !agreedToRules || isSubmitting}
+              disabled={!isFormCompleteAndValid || !agreedToRules || isSubmitting || isSavingAndLeaving}
               className={`px-5 sm:px-6 py-3 font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 ${
-                isFormCompleteAndValid && agreedToRules && !isSubmitting
+                isFormCompleteAndValid && agreedToRules && !isSubmitting && !isSavingAndLeaving
                   ? 'bg-[#0f4c3a] hover:bg-[#0a3528] text-white hover:shadow-lg cursor-pointer active:scale-95'
                   : 'bg-stone-300 text-stone-500 cursor-not-allowed opacity-75'
               }`}
@@ -1836,6 +2460,66 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
           </div>
         </div>
       </form>
+
+      {/* DISCARD SAVED DRAFT CONFIRMATION MODAL */}
+      {showDiscardDraftModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-draft-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-stone-200 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-rose-800 font-extrabold text-sm">
+                <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                <h2 id="discard-draft-title">Discard Saved Draft?</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDiscardDraftModal(false)}
+                disabled={isDiscardingDraft}
+                aria-label="Close dialog"
+                className="text-stone-400 hover:text-stone-700 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+              This will permanently remove your unfinished draft progress for{' '}
+              <strong>{participant.name}</strong>.
+              {existing
+                ? ' Your already-published wishlist in the family catalog will remain untouched.'
+                : ' You can start a fresh wishlist anytime.'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isDiscardingDraft}
+                onClick={() => setShowDiscardDraftModal(false)}
+                className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Keep Draft
+              </button>
+              <button
+                type="button"
+                disabled={isDiscardingDraft}
+                onClick={() => void handleConfirmDiscardDraft()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                {isDiscardingDraft ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Discarding...</span>
+                  </>
+                ) : (
+                  <span>Yes, Discard Draft</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* OVERWRITE CONFIRMATION MODAL (Accidental-Edit Safeguard) */}
       {pendingOverwrite && (
