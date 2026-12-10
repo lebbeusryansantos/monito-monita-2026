@@ -105,6 +105,47 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-10-wishlist-draft-autosave-and-recovery',
+    dateLabel: 'December 10, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Wishlist Draft Autosave and Recovery',
+    summary:
+      'Added automatic draft saving, a Save and Finish Later option, and cross-device recovery so participants can fill out their wishlists comfortably without worrying about losing progress.',
+    changes: [
+      {
+        category: 'added',
+        title: 'Automatic Draft Saving',
+        description:
+          'Wishlist form progress is automatically saved as participants enter or update their information, accompanied by a subtle status indicator showing when changes are saving or safely saved.',
+      },
+      {
+        category: 'added',
+        title: 'Save and Finish Later',
+        description:
+          'Added a dedicated "Save and Finish Later" option so participants can pause an unfinished wishlist, leave the website, and return whenever they are ready to complete it.',
+      },
+      {
+        category: 'added',
+        title: 'Draft Recovery & Smart Step Restoration',
+        description:
+          'Participants who refresh, accidentally close the browser, or navigate away can pick up right where they left off with restored fields and automatic navigation back to the next relevant step.',
+      },
+      {
+        category: 'added',
+        title: 'Cross-Device Draft Synchronization & Discard Control',
+        description:
+          'Drafts are stored securely in the cloud so participants can retrieve their unfinished progress on another device after confirming their name, with a confirmed option to discard an abandoned draft anytime.',
+      },
+      {
+        category: 'improved',
+        title: 'Private Draft Storage, Published Wishlist & Notification Protection',
+        description:
+          'Unfinished drafts remain strictly private and never appear in the public catalog. Editing an existing wishlist keeps the published version intact until changes are explicitly submitted, and saving drafts never triggers wishlist email notifications.',
+      },
+    ],
+  },
+  {
     id: '2026-12-10-submission-countdown-and-responsive-nav',
     dateLabel: 'December 10, 2026',
     monthGroup: 'December 2026',
