@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useSyncExternalStore } from 'react';
-import { Clock, AlertTriangle, Calendar } from 'lucide-react';
+import { Clock, Calendar, CheckCircle2 } from 'lucide-react';
 import {
   getDeadlineRemaining,
   DeadlineRemaining,
@@ -89,7 +89,7 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
     );
   }
 
-  // After Deadline State (never shows negative numbers; late submissions remain accepted)
+  // After Deadline State (never shows negative numbers; friendly message keeping submissions open)
   if (status.isPassed) {
     if (variant === 'compact') {
       return (
@@ -98,7 +98,7 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
           aria-live="polite"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold"
         >
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
           <span>{SUBMISSION_DEADLINE_PASSED_MESSAGE}</span>
         </div>
       );
@@ -108,23 +108,23 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
       <div
         role="status"
         aria-live="polite"
-        className="w-full bg-gradient-to-r from-amber-950/90 via-rose-950/95 to-amber-950/90 text-amber-100 p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-amber-400/45 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="w-full bg-white/10 backdrop-blur-md text-amber-100 p-4 sm:p-5 rounded-xl sm:rounded-2xl border border-amber-300/45 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
       >
         <div className="flex items-start sm:items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-            <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="space-y-0.5">
             <span className="text-[10px] sm:text-[11px] uppercase tracking-widest font-extrabold text-amber-300 block">
-              Official Deadline Reached ({SUBMISSION_DEADLINE_SHORT_DATE}, 11:59 PM PHT)
+              Official Deadline ({SUBMISSION_DEADLINE_SHORT_DATE}, 11:59 PM PHT)
             </span>
             <p className="text-xs sm:text-sm font-black tracking-wide text-white">
               {SUBMISSION_DEADLINE_PASSED_MESSAGE}
             </p>
           </div>
         </div>
-        <span className="self-start sm:self-auto text-[11px] font-bold bg-amber-400/20 text-amber-200 px-3 py-1 rounded-lg border border-amber-400/35 whitespace-nowrap">
-          Marked as LATE
+        <span className="self-start sm:self-auto text-[11px] font-bold bg-emerald-500/20 text-emerald-100 px-3 py-1 rounded-lg border border-emerald-300/40 whitespace-nowrap">
+          Submissions Open
         </span>
       </div>
     );
@@ -179,7 +179,7 @@ export const DeadlineCountdown: React.FC<DeadlineCountdownProps> = ({ variant = 
           </span>
         </div>
         <p className="text-[11px] text-emerald-200/85">
-          Late submissions remain accepted after the deadline and are automatically marked LATE.
+          You can still submit or update your wishlist even after the deadline.
         </p>
       </div>
 

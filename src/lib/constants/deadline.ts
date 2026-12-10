@@ -13,7 +13,7 @@ export const SUBMISSION_DEADLINE_LABEL = 'Friday, December 11, 2026, 11:59 PM PH
 export const SUBMISSION_DEADLINE_SHORT_DATE = 'Dec 11, 2026';
 export const SUBMISSION_DEADLINE_MONTH_DAY = 'Dec 11';
 export const SUBMISSION_DEADLINE_PASSED_MESSAGE =
-  'DEADLINE PASSED — LATE SUBMISSIONS STILL ACCEPTED';
+  'DEADLINE REACHED — SUBMISSIONS ARE STILL OPEN!';
 
 export type SubmissionTiming = 'on_time' | 'late' | 'overdue' | 'waiting';
 
