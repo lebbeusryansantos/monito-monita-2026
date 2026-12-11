@@ -2,6 +2,7 @@ import 'server-only';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../supabase/server';
 import { INITIAL_PARTICIPANTS, FAMILY_GROUPS } from '../../data/mockData';
 import { isSubmissionLate, getParticipantSubmissionTiming } from '../constants/deadline';
+import { resolveOrganizerNote } from '../organizer/notes';
 
 export interface ExportParticipantRow {
   no: number;
@@ -236,6 +237,24 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
       return buildMockExportData(iso, formatted, dateStamp);
     }
 
+    // 5. Fetch participant-level private organizer notes (gracefully optional if migration pending)
+    const organizerNoteMap = new Map<string, string | null>();
+    try {
+      const { data: noteRows, error: noteError } = await client
+        .from('organizer_notes')
+        .select('participant_id, note');
+
+      if (!noteError && noteRows) {
+        for (const row of noteRows) {
+          if (row.participant_id) {
+            organizerNoteMap.set(row.participant_id, row.note ?? null);
+          }
+        }
+      }
+    } catch {
+      // Non-blocking fallback to wishlists.organizer_note
+    }
+
     const groupMap = new Map<string, { code: string; name: string; location: string }>();
     groupsData.forEach((g) => {
       groupMap.set(g.id, {
@@ -345,7 +364,12 @@ export async function getOfficialExportData(): Promise<ExportReportData> {
         procurementSource: w?.procurement_source || '—',
         imageUrl: hasWishlist ? (w.image_url || null) : null,
         notes: w?.notes || '—',
-        organizerNote: w?.organizer_note || '',
+        organizerNote:
+          resolveOrganizerNote(
+            organizerNoteMap.has(p.id),
+            organizerNoteMap.get(p.id),
+            w?.organizer_note
+          ) || '',
         fulfillmentStatus,
         pickedBy: f?.picked_by || '',
         fulfillmentNotes: f?.notes || '',

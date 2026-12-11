@@ -26,6 +26,9 @@ import {
   FileText,
   FileSpreadsheet,
   X,
+  StickyNote,
+  Pencil,
+  Plus,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -33,6 +36,10 @@ import {
   SUBMISSION_DEADLINE_SHORT_DATE,
   formatPhilippineTimestamp,
 } from '../lib/constants/deadline';
+import {
+  ORGANIZER_NOTE_MAX_LENGTH,
+  validateOrganizerNoteInput,
+} from '../lib/organizer/notes';
 import {
   loginOrganizerAction,
   logoutOrganizerAction,
@@ -71,8 +78,6 @@ const TrackerShortcutLabel: React.FC<{ isNavigating: boolean }> = ({ isNavigatin
 
 export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   participants,
-  onApproveWishlist,
-  onRejectWishlist,
   onToggleFulfillment,
   onUpdatePickedBy,
   onDeleteWishlist,
@@ -85,16 +90,36 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
   // Dashboard content state
   const [activeSubTab, setActiveSubTab] = useState<'roster' | 'fulfillment' | 'settings'>('roster');
-  const [rejectingParticipantId, setRejectingParticipantId] = useState<string | null>(null);
-  const [rejectionReasonInput, setRejectionReasonInput] = useState<string>('');
   const [searchFilter, setSearchFilter] = useState<string>('');
   const [groupFilter, setGroupFilter] = useState<string>('all');
+
+  // Organizer Note modal & per-participant state (supports all participants with or without a wishlist)
+  const [noteModalTarget, setNoteModalTarget] = useState<{
+    participantId: string;
+    participantName: string;
+    groupName: string;
+    giftName?: string;
+    existingNote?: string;
+  } | null>(null);
+  const [noteInput, setNoteInput] = useState<string>('');
+  const [noteValidationError, setNoteValidationError] = useState<string | null>(null);
+  const [noteServerError, setNoteServerError] = useState<string | null>(null);
+  const [isSavingNote, setIsSavingNote] = useState<boolean>(false);
+  const [clearingNoteParticipantId, setClearingNoteParticipantId] = useState<string | null>(null);
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Quick-inspect gift details modal (lets organizers inspect truncated long gift names cleanly)
+  const [inspectingGiftRecord, setInspectingGiftRecord] = useState<OrganizerAuditRecord | null>(null);
 
   // Live confidential records from server-side query
   const [auditRecords, setAuditRecords] = useState<OrganizerAuditRecord[]>([]);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [isMockFallback, setIsMockFallback] = useState(false);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   // Force Delete Wishlist state (destructive action modal)
   const [pendingDeleteTarget, setPendingDeleteTarget] = useState<{
@@ -133,6 +158,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       name: p.name,
       groupId: p.groupId,
       groupName: p.groupName,
+      organizerNote: p.activeWishlist?.rejectionReason,
       wishlist: p.activeWishlist
         ? {
             id: p.activeWishlist.id,
@@ -145,7 +171,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             organizerNote: p.activeWishlist.rejectionReason,
             status: p.activeWishlist.status,
             submittedAt: p.activeWishlist.submittedAt,
+            updatedAt: p.activeWishlist.updatedAt,
             isLate: p.activeWishlist.isLate,
+            isEdited: p.activeWishlist.isEdited,
             editorAcknowledgment: p.activeWishlist.editorAcknowledgment,
             editorAcknowledgedAt: p.activeWishlist.editorAcknowledgedAt,
           }
@@ -161,7 +189,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
   // Load confidential audit data from protected Server Action
   const loadAuditData = useCallback(async () => {
     setIsLoadingAudit(true);
-    setActionNotice(null);
+    setActionFeedback(null);
 
     const res = await getOrganizerAuditDataAction();
 
@@ -266,132 +294,236 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     setAuthError(null);
   };
 
-  // Handle Note Save (Friendly guidance)
-  const handleConfirmSaveNote = async (participantId: string) => {
-    const noteText = rejectionReasonInput.trim() || 'Please check specifications, pricing, or product link.';
-    const previousNote = auditRecords.find((r) => r.participantId === participantId)?.wishlist?.organizerNote;
-    setActionNotice(null);
+  // Auto-focus note textarea and bind Escape key when Organizer Note Modal is open
+  useEffect(() => {
+    if (!noteModalTarget) return;
 
-    // Optimistic UI update
+    const focusTimer = window.setTimeout(() => {
+      noteTextareaRef.current?.focus();
+    }, 30);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingNote) {
+        setNoteModalTarget(null);
+        setNoteInput('');
+        setNoteValidationError(null);
+        setNoteServerError(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [noteModalTarget, isSavingNote]);
+
+  // Open Organizer Note Modal for any participant (with or without a wishlist)
+  const openNoteModal = (record: OrganizerAuditRecord) => {
+    const existingNote = record.organizerNote ?? record.wishlist?.organizerNote ?? '';
+    setNoteModalTarget({
+      participantId: record.participantId,
+      participantName: record.name,
+      groupName: record.groupName,
+      giftName: record.wishlist?.giftName,
+      existingNote: existingNote || undefined,
+    });
+    setNoteInput(existingNote);
+    setNoteValidationError(null);
+    setNoteServerError(null);
+  };
+
+  const closeNoteModal = () => {
+    if (isSavingNote) return;
+    setNoteModalTarget(null);
+    setNoteInput('');
+    setNoteValidationError(null);
+    setNoteServerError(null);
+  };
+
+  // Apply confirmed organizer note update to local confidential audit state
+  const applyNoteToAuditRecords = (participantId: string, savedNote: string | null) => {
+    const normalized = savedNote || undefined;
     setAuditRecords((prev) =>
       prev.map((r) =>
-        r.participantId === participantId && r.wishlist
-          ? { ...r, wishlist: { ...r.wishlist, organizerNote: noteText } }
+        r.participantId === participantId
+          ? {
+              ...r,
+              organizerNote: normalized,
+              wishlist: r.wishlist ? { ...r.wishlist, organizerNote: normalized } : undefined,
+            }
           : r
       )
     );
+  };
 
-    // Call parent handler for memory state
-    onRejectWishlist(participantId, noteText);
-    setRejectingParticipantId(null);
-    setRejectionReasonInput('');
+  // Handle Organizer Note Save (Add or Edit) — awaits confirmed persistence before closing modal
+  const handleSaveNote = async () => {
+    if (!noteModalTarget || isSavingNote) return;
 
-    // Persist via protected Server Action if not in mock fallback
-    if (!isMockFallback) {
-      try {
-        const res = await saveOrganizerNoteAction({
-          participantId,
-          note: noteText,
+    const { participantId, participantName, existingNote } = noteModalTarget;
+    const trimmed = noteInput.trim();
+
+    if (!trimmed) {
+      setNoteValidationError(
+        existingNote
+          ? 'Note is empty. Click "Remove Note" to clear it, or enter a note to save.'
+          : 'Please enter a note before saving.'
+      );
+      return;
+    }
+
+    const validation = validateOrganizerNoteInput(trimmed, { requireNonEmpty: true });
+    if (!validation.valid) {
+      setNoteValidationError(validation.message);
+      return;
+    }
+
+    const cleanNote = validation.normalizedNote!;
+    setNoteValidationError(null);
+    setNoteServerError(null);
+    setIsSavingNote(true);
+    setActionFeedback(null);
+
+    try {
+      if (isMockFallback) {
+        applyNoteToAuditRecords(participantId, cleanNote);
+        setNoteModalTarget(null);
+        setNoteInput('');
+        setActionFeedback({
+          type: 'success',
+          message: `(Local Preview) Organizer note saved for ${participantName}.`,
         });
-
-        if (!res.success && res.code !== 'UNCONFIGURED') {
-          // Roll back optimistic state on persistence failure
-          setAuditRecords((prev) =>
-            prev.map((r) =>
-              r.participantId === participantId && r.wishlist
-                ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
-                : r
-            )
-          );
-          if (previousNote) {
-            onRejectWishlist(participantId, previousNote);
-          } else {
-            onApproveWishlist(participantId);
-          }
-
-          if (res.code === 'UNAUTHORIZED') {
-            setIsAuthenticated(false);
-            setAuthError('Session expired. Please unlock again to save changes.');
-          } else {
-            setActionNotice(`Could not save organizer note: ${res.message}`);
-          }
-        }
-      } catch {
-        setAuditRecords((prev) =>
-          prev.map((r) =>
-            r.participantId === participantId && r.wishlist
-              ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
-              : r
-          )
-        );
-        if (previousNote) {
-          onRejectWishlist(participantId, previousNote);
-        } else {
-          onApproveWishlist(participantId);
-        }
-        setActionNotice('Could not save organizer note due to a network or server error. Changes were reverted.');
+        return;
       }
+
+      const res = await saveOrganizerNoteAction({
+        participantId,
+        note: cleanNote,
+      });
+
+      if (!res.success) {
+        if (res.code === 'UNAUTHORIZED') {
+          setIsAuthenticated(false);
+          setAuthError('Your organizer session has expired. Please unlock again to save changes.');
+          setNoteModalTarget(null);
+          return;
+        }
+        if (res.code === 'UNCONFIGURED') {
+          applyNoteToAuditRecords(participantId, cleanNote);
+          setNoteModalTarget(null);
+          setNoteInput('');
+          setActionFeedback({
+            type: 'success',
+            message: `(Local Preview) Organizer note saved for ${participantName}.`,
+          });
+          return;
+        }
+        // Keep modal open and preserve the organizer's typed input on failure
+        setNoteServerError(res.message);
+        return;
+      }
+
+      // Confirmed database persistence
+      applyNoteToAuditRecords(participantId, res.organizerNote);
+      setNoteModalTarget(null);
+      setNoteInput('');
+      setActionFeedback({
+        type: 'success',
+        message: existingNote
+          ? `Organizer note updated for ${participantName}.`
+          : `Organizer note saved for ${participantName}.`,
+      });
+    } catch {
+      setNoteServerError('Could not save organizer note due to a network or server error. Please try again.');
+    } finally {
+      setIsSavingNote(false);
     }
   };
 
-  // Handle Clear Note
-  const handleClearNote = async (participantId: string) => {
-    const previousNote = auditRecords.find((r) => r.participantId === participantId)?.wishlist?.organizerNote;
-    setActionNotice(null);
+  // Handle Clear / Remove Organizer Note (from row button or modal)
+  const handleClearNote = async (participantId: string, participantName?: string) => {
+    if (clearingNoteParticipantId || isSavingNote) return;
 
-    // Optimistic UI update
-    setAuditRecords((prev) =>
-      prev.map((r) =>
-        r.participantId === participantId && r.wishlist
-          ? { ...r, wishlist: { ...r.wishlist, organizerNote: undefined } }
-          : r
-      )
-    );
+    const targetRecord = auditRecords.find((r) => r.participantId === participantId);
+    const resolvedName =
+      participantName ||
+      targetRecord?.name ||
+      participants.find((p) => p.id === participantId)?.name ||
+      'participant';
 
-    // Call parent handler
-    onApproveWishlist(participantId);
+    setClearingNoteParticipantId(participantId);
+    setNoteServerError(null);
+    setActionFeedback(null);
 
-    // Persist via protected Server Action if not in mock fallback
-    if (!isMockFallback) {
-      try {
-        const res = await saveOrganizerNoteAction({
-          participantId,
-          note: null,
+    try {
+      if (isMockFallback) {
+        applyNoteToAuditRecords(participantId, null);
+        if (noteModalTarget?.participantId === participantId) {
+          setNoteModalTarget(null);
+          setNoteInput('');
+        }
+        setActionFeedback({
+          type: 'success',
+          message: `(Local Preview) Organizer note removed for ${resolvedName}.`,
         });
-
-        if (!res.success && res.code !== 'UNCONFIGURED') {
-          // Roll back optimistic state on persistence failure
-          setAuditRecords((prev) =>
-            prev.map((r) =>
-              r.participantId === participantId && r.wishlist
-                ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
-                : r
-            )
-          );
-          if (previousNote) {
-            onRejectWishlist(participantId, previousNote);
-          }
-
-          if (res.code === 'UNAUTHORIZED') {
-            setIsAuthenticated(false);
-            setAuthError('Session expired. Please unlock again to save changes.');
-          } else {
-            setActionNotice(`Could not clear organizer note: ${res.message}`);
-          }
-        }
-      } catch {
-        setAuditRecords((prev) =>
-          prev.map((r) =>
-            r.participantId === participantId && r.wishlist
-              ? { ...r, wishlist: { ...r.wishlist, organizerNote: previousNote } }
-              : r
-          )
-        );
-        if (previousNote) {
-          onRejectWishlist(participantId, previousNote);
-        }
-        setActionNotice('Could not clear organizer note due to a network or server error. Changes were reverted.');
+        return;
       }
+
+      const res = await saveOrganizerNoteAction({
+        participantId,
+        note: null,
+      });
+
+      if (!res.success) {
+        if (res.code === 'UNAUTHORIZED') {
+          setIsAuthenticated(false);
+          setAuthError('Your organizer session has expired. Please unlock again to save changes.');
+          setNoteModalTarget(null);
+          return;
+        }
+        if (res.code === 'UNCONFIGURED') {
+          applyNoteToAuditRecords(participantId, null);
+          if (noteModalTarget?.participantId === participantId) {
+            setNoteModalTarget(null);
+            setNoteInput('');
+          }
+          setActionFeedback({
+            type: 'success',
+            message: `(Local Preview) Organizer note removed for ${resolvedName}.`,
+          });
+          return;
+        }
+        if (noteModalTarget?.participantId === participantId) {
+          setNoteServerError(res.message);
+        } else {
+          setActionFeedback({
+            type: 'error',
+            message: `Could not clear organizer note for ${resolvedName}: ${res.message}`,
+          });
+        }
+        return;
+      }
+
+      // Confirmed database clear
+      applyNoteToAuditRecords(participantId, null);
+      if (noteModalTarget?.participantId === participantId) {
+        setNoteModalTarget(null);
+        setNoteInput('');
+      }
+      setActionFeedback({
+        type: 'success',
+        message: `Organizer note removed for ${resolvedName}.`,
+      });
+    } catch {
+      const errorMsg = 'Could not clear organizer note due to a network or server error. Please try again.';
+      if (noteModalTarget?.participantId === participantId) {
+        setNoteServerError(errorMsg);
+      } else {
+        setActionFeedback({ type: 'error', message: errorMsg });
+      }
+    } finally {
+      setClearingNoteParticipantId(null);
     }
   };
 
@@ -412,7 +544,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
           )
         );
         onDeleteWishlist?.(pendingDeleteTarget.participantId);
-        setActionNotice(`(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`);
+        setActionFeedback({
+          type: 'success',
+          message: `(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`,
+        });
         setPendingDeleteTarget(null);
         return;
       }
@@ -439,7 +574,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             )
           );
           onDeleteWishlist?.(pendingDeleteTarget.participantId);
-          setActionNotice(`(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`);
+          setActionFeedback({
+            type: 'success',
+            message: `(Local Preview) Wishlist for ${pendingDeleteTarget.participantName} was deleted.`,
+          });
           setPendingDeleteTarget(null);
           return;
         }
@@ -457,7 +595,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         )
       );
       onDeleteWishlist?.(pendingDeleteTarget.participantId);
-      setActionNotice(res.message);
+      setActionFeedback({ type: 'success', message: res.message });
       setPendingDeleteTarget(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
@@ -475,7 +613,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     const previousFulfillment = currentRecord?.fulfillment;
     const pickedBy = previousFulfillment?.pickedBy || '';
     const notes = previousFulfillment?.notes;
-    setActionNotice(null);
+    setActionFeedback(null);
 
     // Optimistic UI update
     setAuditRecords((prev) =>
@@ -525,7 +663,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             setIsAuthenticated(false);
             setAuthError('Session expired. Please unlock again to save changes.');
           } else {
-            setActionNotice(`Could not update fulfillment status: ${res.message}`);
+            setActionFeedback({
+              type: 'error',
+              message: `Could not update fulfillment status: ${res.message}`,
+            });
           }
         }
       } catch {
@@ -539,7 +680,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
         if (currentStatus !== null) {
           onToggleFulfillment(participantId, currentStatus);
         }
-        setActionNotice('Could not update fulfillment status due to a network or server error. Changes were reverted.');
+        setActionFeedback({
+          type: 'error',
+          message: 'Could not update fulfillment status due to a network or server error. Changes were reverted.',
+        });
       }
     }
   };
@@ -870,16 +1014,33 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
           </div>
         </div>
 
-        {/* Action Notice Alert (e.g. note saving feedback/warnings) */}
-        {actionNotice && (
-          <div className="bg-amber-900/60 border border-amber-600/80 rounded-xl p-3 text-xs text-amber-100 flex items-center justify-between">
+        {/* Action Feedback Alert (note saving/clearing & destructive action confirmations/errors) */}
+        {actionFeedback && (
+          <div
+            role={actionFeedback.type === 'error' ? 'alert' : 'status'}
+            className={`rounded-xl p-3 text-xs flex items-center justify-between border ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-900/60 border-emerald-600/80 text-emerald-100'
+                : 'bg-amber-900/60 border-amber-600/80 text-amber-100'
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>{actionNotice}</span>
+              {actionFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
+              )}
+              <span>{actionFeedback.message}</span>
             </div>
             <button
-              onClick={() => setActionNotice(null)}
-              className="text-amber-300 hover:text-white font-bold ml-2 cursor-pointer"
+              type="button"
+              onClick={() => setActionFeedback(null)}
+              aria-label="Dismiss notification"
+              className={`font-bold ml-2 cursor-pointer ${
+                actionFeedback.type === 'success'
+                  ? 'text-emerald-300 hover:text-white'
+                  : 'text-amber-300 hover:text-white'
+              }`}
             >
               ✕
             </button>
@@ -1134,48 +1295,60 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
           {/* Mobile Roster Cards View (< md) - Zero buttons off-screen */}
           <div className="md:hidden divide-y divide-stone-100">
-            {filteredRosterRecords.map((p, idx) => {
+            {filteredRosterRecords.length === 0 ? (
+              <div className="p-8 text-center text-xs text-stone-500">
+                No participants match the current filter.
+              </div>
+            ) : (
+              filteredRosterRecords.map((p, idx) => {
                 const item = p.wishlist;
+                const activeNote = p.organizerNote ?? item?.organizerNote;
+                const isClearingThisNote = clearingNoteParticipantId === p.participantId;
                 return (
                   <div key={p.participantId} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-mono text-stone-400">#{idx + 1}</span>
+                          <span className="text-[10px] font-mono tabular-nums text-stone-400">#{idx + 1}</span>
                           <span className="font-bold text-stone-900 text-sm">{p.name}</span>
                         </div>
-                        <span className="text-xs text-stone-500">{p.groupName}</span>
+                        <span className="text-xs text-stone-500 block">{p.groupName}</span>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         {item ? (
                           <div className="space-y-1 flex flex-col items-end">
-                            <div className="flex items-center gap-1">
-                              <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              <span className="whitespace-nowrap text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
                                 Live
                               </span>
                               {item.isLate ? (
-                                <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80 inline-flex items-center gap-0.5">
-                                  <Clock className="w-2.5 h-2.5 text-amber-700" /> Late
+                                <span className="whitespace-nowrap text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80 inline-flex items-center gap-0.5">
+                                  <Clock className="w-2.5 h-2.5 text-amber-700 shrink-0" /> Late
                                 </span>
                               ) : (
-                                <span className="text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-0.5">
-                                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700" /> On Time
+                                <span className="whitespace-nowrap text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700 shrink-0" /> On Time
+                                </span>
+                              )}
+                              {item.isEdited && (
+                                <span className="whitespace-nowrap text-sky-900 bg-sky-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-sky-200">
+                                  Edited
                                 </span>
                               )}
                             </div>
                             {item.submittedAt && (
-                              <span className="text-[9px] text-stone-400 block">
+                              <span className="text-[10px] text-stone-400 block whitespace-nowrap">
                                 {formatPhilippineTimestamp(item.submittedAt)}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <div>
-                            <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
+                          <div className="flex flex-col items-end gap-1">
+                            <span className="whitespace-nowrap text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px] border border-stone-200">
                               Awaiting Entry
                             </span>
                             {new Date() > new Date(SUBMISSION_DEADLINE_ISO) && (
-                              <span className="text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[9px] border border-rose-300 block mt-0.5">
+                              <span className="whitespace-nowrap text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[10px] border border-rose-300">
                                 Overdue
                               </span>
                             )}
@@ -1190,7 +1363,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                           Desired Gift Item
                         </span>
                         {item ? (
-                          <span className="font-semibold text-stone-900 block mt-0.5">
+                          <span className="font-semibold text-stone-900 block mt-0.5 break-words">
                             {item.giftName}
                           </span>
                         ) : (
@@ -1198,30 +1371,32 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between pt-1 border-t border-stone-200">
+                      <div className="flex items-center justify-between pt-1.5 border-t border-stone-200">
                         <div>
-                          <span className="text-[10px] text-stone-400 block">Cost:</span>
-                          <span className="font-bold text-stone-900">
+                          <span className="text-[10px] text-stone-400 block">Cost</span>
+                          <span className="font-bold text-stone-900 whitespace-nowrap tabular-nums">
                             {item ? `₱${item.totalCost.toLocaleString()}` : '—'}
                           </span>
                         </div>
-                        <div>
-                          <span className="text-[10px] text-stone-400 block">Excess:</span>
+                        <div className="text-right">
+                          <span className="text-[10px] text-stone-400 block">Excess</span>
                           {item && item.excess > 0 ? (
-                            <span className="font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                              +₱{item.excess}
+                            <span className="inline-flex items-center whitespace-nowrap tabular-nums font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              +₱{item.excess.toLocaleString()}
                             </span>
                           ) : item ? (
-                            <span className="text-emerald-700 font-medium">₱0</span>
+                            <span className="inline-block whitespace-nowrap tabular-nums text-emerald-700 font-medium">
+                              ₱0
+                            </span>
                           ) : (
-                            '—'
+                            <span className="text-stone-400">—</span>
                           )}
                         </div>
                       </div>
 
                       {item?.imageUrl && (
-                        <div className="pt-1 border-t border-stone-200 flex items-center justify-between">
-                          <span className="text-[10px] text-stone-400">Attached Photo:</span>
+                        <div className="pt-1.5 border-t border-stone-200 flex items-center justify-between">
+                          <span className="text-[10px] text-stone-400">Attached Photo</span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1231,17 +1406,17 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                 participantName: p.name,
                               })
                             }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-300 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-300 transition-colors cursor-pointer whitespace-nowrap"
                           >
-                            <Eye className="w-3 h-3 text-amber-700" />
+                            <Eye className="w-3 h-3 text-amber-700 shrink-0" />
                             <span>View Photo</span>
                           </button>
                         </div>
                       )}
 
                       {item?.editorAcknowledgment && (
-                        <div className="pt-1 border-t border-stone-200">
-                          <span className="text-[10px] text-stone-400 block mb-0.5">Edit Acknowledgment:</span>
+                        <div className="pt-1.5 border-t border-stone-200">
+                          <span className="text-[10px] text-stone-400 block mb-0.5">Edit Acknowledgment</span>
                           <div className="text-[10px] font-medium bg-amber-50 text-amber-900 border border-amber-200 px-2 py-1 rounded">
                             {item.editorAcknowledgment === 'self'
                               ? '✓ Participant acknowledged editing own wishlist'
@@ -1256,92 +1431,165 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                       )}
                     </div>
 
-                    {/* Organizer Note & Force Delete Actions */}
+                    {/* Organizer Note (All Participants) & Force Delete Actions */}
                     <div className="pt-1 flex flex-col gap-2">
-                      {item ? (
-                        <>
-                          {item.organizerNote ? (
-                            <div className="bg-amber-50 p-2.5 rounded-lg border border-amber-200 space-y-1.5">
-                              <span className="text-amber-900 block text-xs font-medium">
-                                <strong>Note:</strong> {item.organizerNote}
-                              </span>
-                              <button
-                                onClick={() => handleClearNote(p.participantId)}
-                                className="text-xs text-rose-700 hover:text-rose-900 font-semibold underline cursor-pointer"
-                              >
-                                Clear note
-                              </button>
-                            </div>
-                          ) : (
+                      {activeNote ? (
+                        <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-200 space-y-2">
+                          <div className="flex items-start gap-1.5 text-amber-950 text-xs leading-relaxed break-words">
+                            <StickyNote className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                            <span>
+                              <strong className="font-bold">Organizer Note:</strong> {activeNote}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 pt-1 border-t border-amber-200/70">
                             <button
-                              onClick={() => {
-                                setRejectingParticipantId(p.participantId);
-                                setRejectionReasonInput('');
-                              }}
-                              className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold cursor-pointer text-center"
+                              type="button"
+                              onClick={() => openNoteModal(p)}
+                              disabled={isClearingThisNote || isSavingNote}
+                              className="inline-flex items-center gap-1 text-xs text-amber-900 hover:text-stone-900 font-semibold cursor-pointer disabled:opacity-50"
                             >
-                              + Add Organizer Note...
+                              <Pencil className="w-3 h-3 shrink-0" />
+                              <span>Edit Note</span>
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => handleClearNote(p.participantId, p.name)}
+                              disabled={isClearingThisNote || isSavingNote}
+                              className="inline-flex items-center gap-1 text-xs text-rose-700 hover:text-rose-900 font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {isClearingThisNote ? (
+                                <>
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  <span>Clearing...</span>
+                                </>
+                              ) : (
+                                <span>Clear Note</span>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openNoteModal(p)}
+                          className="w-full py-2 bg-stone-100 hover:bg-amber-50 text-stone-700 hover:text-amber-900 border border-stone-200 hover:border-amber-300 rounded-lg text-xs font-semibold cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Add Organizer Note</span>
+                        </button>
+                      )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPendingDeleteTarget({
-                                participantId: p.participantId,
-                                participantName: p.name,
-                                giftName: item.giftName,
-                                wishlistId: item.id,
-                              });
-                              setDeleteErrorMessage(null);
-                            }}
-                            className="w-full py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 hover:border-rose-300 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-center"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                            <span>Force Delete Wishlist</span>
-                          </button>
-                        </>
-                      ) : null}
+                      {item && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPendingDeleteTarget({
+                              participantId: p.participantId,
+                              participantName: p.name,
+                              giftName: item.giftName,
+                              wishlistId: item.id,
+                            });
+                            setDeleteErrorMessage(null);
+                          }}
+                          className="w-full py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 hover:border-rose-300 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>Force Delete Wishlist</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
-              })}
+              })
+            )}
           </div>
 
-          {/* Desktop & Tablet Table (>= md) */}
+          {/* Desktop & Tablet Table (>= md) — Controlled horizontal scroll inside container */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[1160px] text-left text-xs border-collapse">
+              <colgroup>
+                <col className="w-[44px]" />
+                <col className="w-[118px]" />
+                <col className="w-[162px]" />
+                <col className="w-[215px]" />
+                <col className="w-[82px]" />
+                <col className="w-[88px]" />
+                <col className="w-[96px]" />
+                <col className="w-[225px]" />
+                <col className="w-[235px]" />
+              </colgroup>
               <thead className="bg-[#FAF7F2] text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200">
                 <tr>
-                  <th className="py-3 px-4">#</th>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Family Group</th>
-                  <th className="py-3 px-4">Desired Gift Item</th>
-                  <th className="py-3 px-4">Picture</th>
-                  <th className="py-3 px-4">Cost</th>
-                  <th className="py-3 px-4">Excess</th>
-                  <th className="py-3 px-4">Submission Status & Timing</th>
-                  <th className="py-3 px-4">Organizer Note / Action</th>
+                  <th scope="col" className="py-3 px-3 text-center text-[11px] whitespace-nowrap align-middle">
+                    #
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
+                    Name
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
+                    Family Group
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
+                    Desired Gift Item
+                  </th>
+                  <th scope="col" className="py-3 px-3 text-center text-[11px] whitespace-nowrap align-middle">
+                    Picture
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-right text-[11px] whitespace-nowrap align-middle">
+                    Cost
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-right text-[11px] whitespace-nowrap align-middle">
+                    Excess
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
+                    Submission Status &amp; Timing
+                  </th>
+                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
+                    Organizer Note / Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {filteredRosterRecords.map((p, idx) => {
+                {filteredRosterRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 px-4 text-center text-xs text-stone-500">
+                      No participants match the current filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRosterRecords.map((p, idx) => {
                     const item = p.wishlist;
+                    const activeNote = p.organizerNote ?? item?.organizerNote;
+                    const isLongNote = Boolean(activeNote && activeNote.length > 85);
+                    const isNoteExpanded = Boolean(expandedNoteIds[p.participantId]);
+                    const isClearingThisNote = clearingNoteParticipantId === p.participantId;
+
                     return (
-                      <tr key={p.participantId} className="hover:bg-stone-50 transition-colors">
-                        <td className="py-3 px-4 font-mono text-stone-400">{idx + 1}</td>
-                        <td className="py-3 px-4 font-bold text-stone-900">{p.name}</td>
-                        <td className="py-3 px-4 text-stone-600">{p.groupName}</td>
-                        <td className="py-3 px-4">
+                      <tr key={p.participantId} className="hover:bg-stone-50/90 transition-colors">
+                        <td className="py-3.5 px-3 text-center align-top font-mono tabular-nums text-stone-400 whitespace-nowrap">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3.5 px-3.5 text-left align-top font-bold text-stone-900 whitespace-nowrap">
+                          {p.name}
+                        </td>
+                        <td className="py-3.5 px-3.5 text-left align-top text-stone-600 leading-snug">
+                          {p.groupName}
+                        </td>
+                        <td className="py-3.5 px-3.5 text-left align-top">
                           {item ? (
-                            <span className="font-medium text-stone-800 line-clamp-1">
+                            <button
+                              type="button"
+                              onClick={() => setInspectingGiftRecord(p)}
+                              title={`${item.giftName} — Click to view full gift details`}
+                              className="block max-w-[195px] truncate text-left font-medium text-stone-800 hover:text-[#0f4c3a] hover:underline underline-offset-2 cursor-pointer transition-colors"
+                            >
                               {item.giftName}
-                            </span>
+                            </button>
                           ) : (
-                            <span className="text-stone-400 italic">No entry yet</span>
+                            <span className="text-stone-400 italic whitespace-nowrap">No entry yet</span>
                           )}
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3.5 px-3 text-center align-top whitespace-nowrap">
                           {item?.imageUrl ? (
                             <button
                               type="button"
@@ -1352,57 +1600,64 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                   participantName: p.name,
                                 })
                               }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer transition shadow-2xs"
+                              className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer transition shadow-2xs whitespace-nowrap"
                               title={`View photo for ${p.name}`}
                             >
-                              <Eye className="w-3.5 h-3.5 text-amber-700" />
+                              <Eye className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                               <span>View</span>
                             </button>
                           ) : (
                             <span className="text-stone-300 text-xs">—</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-semibold text-stone-900">
-                          {item ? `₱${item.totalCost.toLocaleString()}` : '—'}
+                        <td className="py-3.5 px-3.5 text-right align-top font-semibold text-stone-900 whitespace-nowrap tabular-nums">
+                          {item ? `₱${item.totalCost.toLocaleString()}` : <span className="text-stone-300 font-normal">—</span>}
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3.5 px-3.5 text-right align-top whitespace-nowrap tabular-nums">
                           {item && item.excess > 0 ? (
-                            <span className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              +₱{item.excess}
+                            <span className="inline-flex items-center whitespace-nowrap tabular-nums font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              +₱{item.excess.toLocaleString()}
                             </span>
                           ) : item ? (
-                            <span className="text-emerald-700 font-medium">₱0</span>
+                            <span className="inline-block whitespace-nowrap tabular-nums text-emerald-700 font-medium">
+                              ₱0
+                            </span>
                           ) : (
-                            '—'
+                            <span className="text-stone-300">—</span>
                           )}
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3.5 px-3.5 text-left align-top">
                           {item ? (
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
+                                <span className="inline-flex items-center whitespace-nowrap text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-emerald-200">
                                   Live in Catalog
                                 </span>
                                 {item.isLate ? (
-                                  <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80 inline-flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-amber-700" />
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-amber-200/80">
+                                    <Clock className="w-3 h-3 text-amber-700 shrink-0" />
                                     <span>Late</span>
                                   </span>
                                 ) : (
-                                  <span className="text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300 inline-flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-emerald-300">
+                                    <CheckCircle2 className="w-3 h-3 text-emerald-700 shrink-0" />
                                     <span>On Time</span>
+                                  </span>
+                                )}
+                                {item.isEdited && (
+                                  <span className="inline-flex items-center whitespace-nowrap text-sky-900 bg-sky-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-sky-200">
+                                    Edited
                                   </span>
                                 )}
                               </div>
                               {item.submittedAt && (
-                                <span className="text-[10px] text-stone-500 block">
+                                <span className="text-[10px] text-stone-500 block whitespace-nowrap">
                                   Submitted: {formatPhilippineTimestamp(item.submittedAt)}
                                 </span>
                               )}
                               {item.editorAcknowledgment && (
                                 <div
-                                  className="text-[10px] font-medium px-2 py-0.5 rounded border leading-tight mt-1"
+                                  className="text-[10px] font-medium px-2 py-1 rounded border leading-snug"
                                   style={{
                                     backgroundColor: item.editorAcknowledgment === 'self' ? '#ecfdf5' : '#fffbeb',
                                     borderColor: item.editorAcknowledgment === 'self' ? '#a7f3d0' : '#fde68a',
@@ -1410,13 +1665,13 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                   }}
                                   title="Acknowledgment recorded before editing. Not verified identity."
                                 >
-                                  <span>
+                                  <span className="block">
                                     {item.editorAcknowledgment === 'self'
                                       ? '✓ Self-acknowledged by participant'
                                       : '✓ Acknowledged on behalf'}
                                   </span>
                                   {item.editorAcknowledgedAt && (
-                                    <span className="block text-[9px] opacity-75">
+                                    <span className="block text-[9px] opacity-75 whitespace-nowrap">
                                       {formatPhilippineTimestamp(item.editorAcknowledgedAt)}
                                     </span>
                                   )}
@@ -1424,112 +1679,116 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                               )}
                             </div>
                           ) : (
-                            <div>
-                              <span className="text-stone-400 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center whitespace-nowrap text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full font-medium text-[10px] border border-stone-200">
                                 Awaiting Entry
                               </span>
                               {new Date() > new Date(SUBMISSION_DEADLINE_ISO) && (
-                                <span className="text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[10px] border border-rose-300 block mt-1 w-fit">
+                                <span className="inline-flex items-center whitespace-nowrap text-rose-900 bg-rose-100 px-2 py-0.5 rounded-full font-bold text-[10px] border border-rose-300">
                                   Overdue
                                 </span>
                               )}
                             </div>
                           )}
                         </td>
-                        <td className="py-3 px-4">
-                          {item ? (
-                            <div className="space-y-1.5">
-                              {item.organizerNote ? (
-                                <div className="space-y-1">
-                                  <span
-                                    className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 block text-[10px] max-w-xs truncate"
-                                    title={item.organizerNote}
-                                  >
-                                    Note: {item.organizerNote}
-                                  </span>
+                        <td className="py-3.5 px-3.5 text-left align-top">
+                          <div className="space-y-2">
+                            {activeNote ? (
+                              <div className="bg-amber-50/90 border border-amber-200 rounded-lg px-2.5 py-2 space-y-1.5">
+                                <p
+                                  className={`text-[11px] text-amber-950 leading-snug break-words ${
+                                    isNoteExpanded ? '' : 'line-clamp-2'
+                                  }`}
+                                  title={activeNote}
+                                >
+                                  <span className="font-bold text-amber-900">Note: </span>
+                                  {activeNote}
+                                </p>
+                                {isLongNote && (
                                   <button
-                                    onClick={() => handleClearNote(p.participantId)}
-                                    className="text-[10px] text-stone-500 hover:text-stone-800 underline cursor-pointer"
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedNoteIds((prev) => ({
+                                        ...prev,
+                                        [p.participantId]: !prev[p.participantId],
+                                      }))
+                                    }
+                                    className="text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline cursor-pointer block"
                                   >
-                                    Clear note
+                                    {isNoteExpanded ? 'Show less' : 'Show more'}
+                                  </button>
+                                )}
+                                <div className="flex items-center gap-2.5 pt-1 border-t border-amber-200/70">
+                                  <button
+                                    type="button"
+                                    onClick={() => openNoteModal(p)}
+                                    disabled={isClearingThisNote || isSavingNote}
+                                    className="inline-flex items-center gap-1 text-[11px] text-amber-900 hover:text-stone-900 font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Pencil className="w-3 h-3 shrink-0" />
+                                    <span>Edit Note</span>
+                                  </button>
+                                  <span className="text-amber-300 select-none">•</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearNote(p.participantId, p.name)}
+                                    disabled={isClearingThisNote || isSavingNote}
+                                    className="inline-flex items-center gap-1 text-[11px] text-rose-700 hover:text-rose-900 font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isClearingThisNote ? (
+                                      <>
+                                        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                        <span>Clearing...</span>
+                                      </>
+                                    ) : (
+                                      <span>Clear</span>
+                                    )}
                                   </button>
                                 </div>
-                              ) : (
+                              </div>
+                            ) : (
+                              <div>
                                 <button
-                                  onClick={() => {
-                                    setRejectingParticipantId(p.participantId);
-                                    setRejectionReasonInput('');
-                                  }}
-                                  className="text-[11px] text-stone-500 hover:text-amber-700 font-medium hover:underline cursor-pointer block"
+                                  type="button"
+                                  onClick={() => openNoteModal(p)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 hover:bg-amber-50 hover:border-amber-300 text-stone-700 hover:text-amber-900 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                                 >
-                                  + Add Note...
+                                  <Plus className="w-3 h-3 shrink-0" />
+                                  <span>Add Note</span>
                                 </button>
-                              )}
+                              </div>
+                            )}
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPendingDeleteTarget({
-                                    participantId: p.participantId,
-                                    participantName: p.name,
-                                    giftName: item.giftName,
-                                    wishlistId: item.id,
-                                  });
-                                  setDeleteErrorMessage(null);
-                                }}
-                                className="inline-flex items-center gap-1 text-[11px] text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 px-2 py-1 rounded border border-rose-200 transition-colors font-semibold cursor-pointer"
-                                title={`Force delete ${p.name}'s wishlist`}
-                              >
-                                <Trash2 className="w-3 h-3 text-rose-600" />
-                                <span>Force Delete</span>
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-stone-300 text-[10px]">—</span>
-                          )}
+                            {item && (
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPendingDeleteTarget({
+                                      participantId: p.participantId,
+                                      participantName: p.name,
+                                      giftName: item.giftName,
+                                      wishlistId: item.id,
+                                    });
+                                    setDeleteErrorMessage(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200 transition-colors font-semibold cursor-pointer whitespace-nowrap"
+                                  title={`Force delete ${p.name}'s wishlist`}
+                                >
+                                  <Trash2 className="w-3 h-3 text-rose-600 shrink-0" />
+                                  <span>Force Delete</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                )}
               </tbody>
             </table>
           </div>
-
-          {/* Note Input Box */}
-          {rejectingParticipantId && (
-            <div className="p-4 bg-amber-50 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="flex-1 space-y-1">
-                <strong className="text-amber-950 font-bold block">
-                  Add Friendly Organizer Note for{' '}
-                  {displayRecords.find((p) => p.participantId === rejectingParticipantId)?.name}:
-                </strong>
-                <input
-                  type="text"
-                  value={rejectionReasonInput}
-                  onChange={(e) => setRejectionReasonInput(e.target.value)}
-                  placeholder="e.g. Please check color/size specifications or update store link."
-                  className="w-full px-3 py-1.5 rounded-lg border border-amber-300 text-stone-900 bg-white text-xs"
-                />
-              </div>
-              <div className="flex items-center gap-2 self-end sm:self-center">
-                <button
-                  onClick={() => {
-                    setRejectingParticipantId(null);
-                    setRejectionReasonInput('');
-                  }}
-                  className="px-3 py-1.5 bg-stone-200 text-stone-700 rounded-lg font-semibold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => handleConfirmSaveNote(rejectingParticipantId)}
-                  className="px-3 py-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white rounded-lg font-bold text-xs cursor-pointer"
-                >
-                  Save Note
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -1927,6 +2186,281 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 className="px-4 py-2 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-bold cursor-pointer transition"
               >
                 Close Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Organizer Private Note Modal (Add / Edit / Clear for any participant) */}
+      {noteModalTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="organizer-note-modal-title"
+          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+          onClick={closeNoteModal}
+        >
+          <div
+            className="relative bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden space-y-4 p-5 sm:p-6 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 border border-amber-200">
+                  <StickyNote className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider block">
+                    Private Organizer Note
+                  </span>
+                  <h3
+                    id="organizer-note-modal-title"
+                    className="text-lg font-black text-stone-900 leading-tight truncate"
+                  >
+                    {noteModalTarget.existingNote ? 'Edit Note' : 'Add Note'} — {noteModalTarget.participantName}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeNoteModal}
+                disabled={isSavingNote}
+                aria-label="Close organizer note dialog"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Participant Context */}
+            <div className="bg-[#FAF7F2] px-3.5 py-2.5 rounded-xl border border-[#E7E0D5] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-bold text-stone-900">{noteModalTarget.participantName}</span>
+                <span className="text-stone-400 mx-1.5">•</span>
+                <span className="text-stone-600">{noteModalTarget.groupName}</span>
+              </div>
+              <span className="text-[11px] text-stone-500 truncate max-w-full">
+                {noteModalTarget.giftName ? `Gift: ${noteModalTarget.giftName}` : 'No wishlist submitted yet'}
+              </span>
+            </div>
+
+            {/* Note Textarea */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="organizer-note-textarea"
+                  className="block text-xs font-bold text-stone-700"
+                >
+                  Organizer Note
+                </label>
+                <span
+                  className={`text-[11px] tabular-nums ${
+                    noteInput.trim().length > ORGANIZER_NOTE_MAX_LENGTH
+                      ? 'text-rose-600 font-bold'
+                      : 'text-stone-400'
+                  }`}
+                >
+                  {noteInput.trim().length} / {ORGANIZER_NOTE_MAX_LENGTH}
+                </span>
+              </div>
+              <textarea
+                ref={noteTextareaRef}
+                id="organizer-note-textarea"
+                rows={4}
+                maxLength={ORGANIZER_NOTE_MAX_LENGTH}
+                value={noteInput}
+                disabled={isSavingNote}
+                onChange={(e) => {
+                  setNoteInput(e.target.value);
+                  if (noteValidationError) setNoteValidationError(null);
+                  if (noteServerError) setNoteServerError(null);
+                }}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveNote();
+                  }
+                }}
+                placeholder="Enter a private organizer reminder (e.g. follow up on size/color, confirm link, remind to submit wishlist)..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 focus:outline-none text-stone-900 bg-white text-xs leading-relaxed resize-y disabled:bg-stone-50"
+              />
+              <p className="text-[11px] text-stone-500 flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-stone-400 shrink-0" />
+                <span>Private to organizers only — never shown in the public Family Catalog or to participants.</span>
+              </p>
+            </div>
+
+            {/* Inline Validation or Server Error */}
+            {(noteValidationError || noteServerError) && (
+              <div
+                role="alert"
+                className="bg-rose-50 border border-rose-200 p-3 rounded-xl text-xs text-rose-900 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{noteValidationError || noteServerError}</span>
+              </div>
+            )}
+
+            {/* Modal Actions */}
+            <div className="pt-1 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                {noteModalTarget.existingNote && (
+                  <button
+                    type="button"
+                    disabled={isSavingNote || clearingNoteParticipantId === noteModalTarget.participantId}
+                    onClick={() =>
+                      handleClearNote(noteModalTarget.participantId, noteModalTarget.participantName)
+                    }
+                    className="w-full sm:w-auto px-3 py-2 text-xs font-semibold text-rose-700 hover:text-rose-900 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                  >
+                    {clearingNoteParticipantId === noteModalTarget.participantId ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>Removing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Remove Note</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSavingNote}
+                  onClick={closeNoteModal}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingNote}
+                  onClick={handleSaveNote}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {isSavingNote ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300 shrink-0" />
+                      <span>Saving Note...</span>
+                    </>
+                  ) : (
+                    <span>{noteModalTarget.existingNote ? 'Update Note' : 'Save Note'}</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick-Inspect Gift Details Modal (for reading truncated long gift names cleanly) */}
+      {inspectingGiftRecord && inspectingGiftRecord.wishlist && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gift-inspect-modal-title"
+          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setInspectingGiftRecord(null)}
+        >
+          <div
+            className="relative bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden space-y-4 p-5 sm:p-6 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold text-[#0f4c3a] uppercase tracking-wider block">
+                  {inspectingGiftRecord.groupName}
+                </span>
+                <h3
+                  id="gift-inspect-modal-title"
+                  className="text-lg font-black text-stone-900 leading-tight"
+                >
+                  {inspectingGiftRecord.name}&apos;s Gift Request
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingGiftRecord(null)}
+                aria-label="Close gift details"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E7E0D5] space-y-3 text-xs">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-stone-400 block">
+                  Desired Gift Item
+                </span>
+                <p className="font-bold text-stone-900 text-sm mt-0.5 leading-snug break-words">
+                  {inspectingGiftRecord.wishlist.giftName}
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-stone-200">
+                <div>
+                  <span className="text-[10px] text-stone-400 block">Unit × Qty</span>
+                  <span className="font-semibold text-stone-800 whitespace-nowrap tabular-nums">
+                    ₱{inspectingGiftRecord.wishlist.unitPrice.toLocaleString()} × {inspectingGiftRecord.wishlist.quantity}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-stone-400 block">Total Cost</span>
+                  <span className="font-bold text-stone-900 whitespace-nowrap tabular-nums">
+                    ₱{inspectingGiftRecord.wishlist.totalCost.toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-stone-400 block">Excess</span>
+                  <span
+                    className={`font-bold whitespace-nowrap tabular-nums ${
+                      inspectingGiftRecord.wishlist.excess > 0 ? 'text-amber-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {inspectingGiftRecord.wishlist.excess > 0
+                      ? `+₱${inspectingGiftRecord.wishlist.excess.toLocaleString()}`
+                      : '₱0'}
+                  </span>
+                </div>
+              </div>
+              {inspectingGiftRecord.wishlist.submittedAt && (
+                <div className="pt-2 border-t border-stone-200 text-[11px] text-stone-500">
+                  Submitted: {formatPhilippineTimestamp(inspectingGiftRecord.wishlist.submittedAt)}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              {inspectingGiftRecord.wishlist.imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectingGiftRecord;
+                    setInspectingGiftRecord(null);
+                    setPreviewImageModal({
+                      imageUrl: target.wishlist!.imageUrl!,
+                      giftName: target.wishlist!.giftName,
+                      participantName: target.name,
+                    });
+                  }}
+                  className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>View Photo</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInspectingGiftRecord(null)}
+                className="px-4 py-2 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-bold cursor-pointer transition"
+              >
+                Close
               </button>
             </div>
           </div>

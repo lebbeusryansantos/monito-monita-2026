@@ -13,6 +13,10 @@ import { deleteWishlistImageFromStorage } from '../../lib/storage/imageService';
 import { isSubmissionLate } from '../../lib/constants/deadline';
 import { FAMILY_GROUPS } from '../../data/mockData';
 import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
+import {
+  resolveOrganizerNote,
+  validateOrganizerNoteInput,
+} from '../../lib/organizer/notes';
 
 // Official 31 Registered Participants Set
 const VALID_PARTICIPANT_IDS = new Set([
@@ -34,6 +38,7 @@ export interface OrganizerAuditRecord {
   name: string;
   groupId: string;
   groupName: string;
+  organizerNote?: string;
   wishlist?: {
     id: string;
     giftName: string;
@@ -314,6 +319,30 @@ export async function getOrganizerAuditDataAction(): Promise<
       // Non-blocking fallback: organizer audit still loads even if table query fails
     }
 
+    // 5. Fetch private participant-level organizer notes (strictly service_role only)
+    // Gracefully ignores undefined-table error (42P01) if migration has not yet been applied.
+    const organizerNoteMap = new Map<string, string | null>();
+    try {
+      const { data: noteRows, error: noteError } = await client
+        .from('organizer_notes')
+        .select('participant_id, note');
+
+      if (!noteError && noteRows) {
+        for (const row of noteRows) {
+          if (row.participant_id) {
+            organizerNoteMap.set(row.participant_id, row.note ?? null);
+          }
+        }
+      } else if (noteError && noteError.code !== '42P01') {
+        console.error(
+          '[Organizer Action Warning] Could not load organizer_notes:',
+          noteError.message
+        );
+      }
+    } catch {
+      // Non-blocking fallback: organizer audit still loads using wishlists.organizer_note
+    }
+
     const wishlistMap = new Map<string, OrganizerWishlistRow>();
     (wishlistsData || []).forEach((w) => wishlistMap.set(w.participant_id, w));
 
@@ -336,6 +365,11 @@ export async function getOrganizerAuditDataAction(): Promise<
       const f = fulfillmentMap.get(p.id);
       const groupObj = Array.isArray(p.family_groups) ? p.family_groups[0] : p.family_groups;
       const groupName = groupObj?.name || p.family_group_id;
+      const resolvedNote = resolveOrganizerNote(
+        organizerNoteMap.has(p.id),
+        organizerNoteMap.get(p.id),
+        w?.organizer_note
+      );
 
       // Prefer acknowledgment persisted directly on the active wishlist row;
       // fall back to latest persisted row in `edit_acknowledgments` for historical records.
@@ -362,6 +396,7 @@ export async function getOrganizerAuditDataAction(): Promise<
         name: p.name,
         groupId: p.family_group_id,
         groupName,
+        organizerNote: resolvedNote,
         wishlist: w
           ? {
               id: w.id,
@@ -371,7 +406,7 @@ export async function getOrganizerAuditDataAction(): Promise<
               totalCost: Number(w.total_cost),
               excess: Number(w.excess),
               imageUrl: w.image_url || undefined,
-              organizerNote: w.organizer_note || undefined,
+              organizerNote: resolvedNote,
               status: w.status,
               submittedAt: w.submitted_at || undefined,
               updatedAt: (hasParticipantEditedCol ? w.participant_edited_at : w.updated_at) || w.submitted_at || undefined,
@@ -481,8 +516,16 @@ export async function updateFulfillmentAction(
 }
 
 /**
- * Server Action: Attaches or clears an organizer friendly guidance note on a participant's wishlist.
+ * Server Action: Saves, edits, or clears a private organizer note for any registered participant
+ * (both participants with an active wishlist and participants awaiting wishlist submission).
  * STRICTLY PROTECTED: Independent session verification check.
+ *
+ * Persistence strategy:
+ * - Primary store: `public.organizer_notes` (strictly private, service_role only, supports all
+ *   31 participants without ever touching `wishlists.updated_at` or `participant_edited_at`).
+ * - Graceful fallback: if `public.organizer_notes` migration is pending (`42P01`), updates
+ *   `public.wishlists.organizer_note` directly for participants who have a wishlist (without
+ *   touching `participant_edited_at`).
  */
 export async function saveOrganizerNoteAction(
   input: SaveOrganizerNoteInput
@@ -497,15 +540,16 @@ export async function saveOrganizerNoteAction(
   }
 
   // Validation
-  if (!input.participantId || !VALID_PARTICIPANT_IDS.has(input.participantId.trim())) {
+  if (!input.participantId || typeof input.participantId !== 'string' || !VALID_PARTICIPANT_IDS.has(input.participantId.trim())) {
     return { success: false, code: 'VALIDATION_ERROR', message: 'Invalid participant identifier.' };
   }
 
   const cleanParticipantId = input.participantId.trim();
-  const note = input.note?.trim() || null;
-  if (note && note.length > 500) {
-    return { success: false, code: 'VALIDATION_ERROR', message: 'Organizer note must be 500 characters or less.' };
+  const noteValidation = validateOrganizerNoteInput(input.note);
+  if (!noteValidation.valid) {
+    return { success: false, code: 'VALIDATION_ERROR', message: noteValidation.message };
   }
+  const note = noteValidation.normalizedNote;
 
   if (!isSupabaseServerConfigured) {
     return { success: false, code: 'UNCONFIGURED', message: 'Database credentials not configured.' };
@@ -517,8 +561,35 @@ export async function saveOrganizerNoteAction(
   }
 
   try {
-    // Only update organizer_note; never touch participant_edited_at so organizer notes
-    // cannot falsely mark an untouched participant wishlist as EDITED.
+    const now = new Date().toISOString();
+
+    // Primary persistence: participant-level private `public.organizer_notes` table
+    const { data: savedNoteRow, error: noteTableError } = await client
+      .from('organizer_notes')
+      .upsert(
+        {
+          participant_id: cleanParticipantId,
+          note,
+          updated_at: now,
+        },
+        { onConflict: 'participant_id' }
+      )
+      .select('participant_id, note')
+      .single();
+
+    if (!noteTableError && savedNoteRow) {
+      revalidatePath('/');
+      return { success: true, organizerNote: savedNoteRow.note ?? null };
+    }
+
+    // If the dedicated table exists but failed for another reason, surface the error
+    if (noteTableError && noteTableError.code !== '42P01') {
+      console.error('[Organizer Action Error] Failed to upsert organizer_notes:', noteTableError.message);
+      return { success: false, code: 'DATABASE_ERROR', message: 'Failed to save organizer note.' };
+    }
+
+    // Graceful fallback when `public.organizer_notes` migration has not yet been applied:
+    // Only update organizer_note on `wishlists`; never touch `participant_edited_at`.
     const { data: updatedRows, error } = await client
       .from('wishlists')
       .update({
@@ -528,7 +599,7 @@ export async function saveOrganizerNoteAction(
       .select('id, participant_id');
 
     if (error) {
-      console.error('[Organizer Action Error] Failed to update organizer note:', error.message);
+      console.error('[Organizer Action Error] Failed to update wishlist organizer_note:', error.message);
       return { success: false, code: 'DATABASE_ERROR', message: 'Failed to update organizer note.' };
     }
 
@@ -536,7 +607,7 @@ export async function saveOrganizerNoteAction(
       return {
         success: false,
         code: 'NO_WISHLIST_FOUND',
-        message: 'No active wishlist exists for this participant. A wishlist must be submitted before adding organizer notes.',
+        message: 'To save notes for participants without a wishlist, please apply the latest organizer_notes migration in Supabase.',
       };
     }
 
