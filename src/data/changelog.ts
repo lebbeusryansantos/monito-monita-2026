@@ -105,6 +105,47 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-11-organizer-notes-and-roster-improvements',
+    dateLabel: 'December 11, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Improved Organizer Notes and Roster Management',
+    summary:
+      'Repaired and expanded private organizer notes so organizers can add, edit, and remove notes for every participant through a dedicated dialog, and polished the Wishlist Roster & Monitor table for cleaner alignment, readability, and mobile presentation.',
+    changes: [
+      {
+        category: 'fixed',
+        title: 'Dedicated Private Organizer Notes Dialog',
+        description:
+          'Fixed the organizer note workflow by introducing a dedicated, centered note-entry dialog with character limits, input validation, and clear saving feedback so organizers can reliably add, edit, update, and remove private notes.',
+      },
+      {
+        category: 'added',
+        title: 'Organizer Notes for All Participants',
+        description:
+          'Expanded private organizer notes to support every registered participant on the roster—including those who have not yet submitted a wishlist—with reliable cloud persistence that remains available after refreshing the dashboard.',
+      },
+      {
+        category: 'improved',
+        title: 'Wishlist Roster Table Alignment, Currency & Gift Inspection',
+        description:
+          'Refined column alignment, row spacing, and vertical consistency across the Wishlist Roster & Monitor table so costs, excess amounts, and status labels remain neatly readable on single lines, while long gift names stay tidy and can be inspected in full through an accessible detail dialog.',
+      },
+      {
+        category: 'improved',
+        title: 'Note Display, Controls & Responsive Roster Layout',
+        description:
+          'Improved how saved organizer notes and action controls appear in each row with expandable long-note views, responsive table scrolling that preserves readability on smaller screens, and cleaner mobile roster cards.',
+      },
+      {
+        category: 'improved',
+        title: 'Privacy, Data Separation & Non-Disruptive Note Handling',
+        description:
+          'Stored organizer notes separately from published wishlists while keeping them restricted to authorized organizers and hidden from the public catalog. Existing notes were preserved safely, and saving or editing organizer notes never alters participant wishlist edit timestamps or triggers wishlist email notifications.',
+      },
+    ],
+  },
+  {
     id: '2026-12-10-wishlist-draft-autosave-and-recovery',
     dateLabel: 'December 10, 2026',
     monthGroup: 'December 2026',
