@@ -25,10 +25,10 @@ import {
   History,
   X,
   ArrowLeft,
-  ArrowRight,
   Clock,
   ChevronDown,
   ChevronUp,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { loginOrganizerAction, logoutOrganizerAction } from '../app/actions/organizer';
 import {
@@ -112,8 +112,10 @@ const ThumbnailCell: React.FC<{
   imageUrl: string | null;
   giftName: string | null;
   onPreview: () => void;
-}> = ({ imageUrl, giftName, onPreview }) => {
+  size?: 'sm' | 'md';
+}> = ({ imageUrl, giftName, onPreview, size = 'md' }) => {
   const [failed, setFailed] = useState(false);
+  const sizeClass = size === 'sm' ? 'w-9 h-9 rounded-lg' : 'w-12 h-12 rounded-xl';
 
   if (imageUrl && !failed) {
     return (
@@ -121,7 +123,7 @@ const ThumbnailCell: React.FC<{
         type="button"
         onClick={onPreview}
         aria-label={`Preview photo for ${giftName || 'wishlist gift'}`}
-        className="w-12 h-12 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-[#0f4c3a] transition"
+        className={`${sizeClass} overflow-hidden bg-stone-100 border border-stone-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-[#0f4c3a] transition`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -138,9 +140,9 @@ const ThumbnailCell: React.FC<{
   return (
     <div
       aria-hidden="true"
-      className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#e5ded3] flex items-center justify-center shrink-0 text-stone-400"
+      className={`${sizeClass} bg-[#FAF7F2] border border-[#e5ded3] flex items-center justify-center shrink-0 text-stone-400`}
     >
-      <Tag className="w-4 h-4" />
+      <Tag className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
     </div>
   );
 };
@@ -195,6 +197,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
   const [fulfillmentFilter, setFulfillmentFilter] = useState<'all' | FulfillmentStatusValue>('all');
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | OrganizerOutcomeValue>('all');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('auto');
+  const [showMobileFilters, setShowMobileFilters] = useState<boolean>(false);
 
   // Confirmation modal for quick actions that overwrite non-default statuses
   const [pendingQuickConfirm, setPendingQuickConfirm] = useState<{
@@ -591,6 +594,14 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     fulfillmentFilter !== 'all' ||
     outcomeFilter !== 'all';
 
+  const activeDropdownFilterCount = [
+    groupFilter !== 'all',
+    pickerFilter !== 'all',
+    assignmentFilter !== 'all',
+    fulfillmentFilter !== 'all',
+    outcomeFilter !== 'all',
+  ].filter(Boolean).length;
+
   // Master filtered records
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -775,18 +786,24 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
   // ============================================================================
   // AUTHENTICATED VIEW: Christmas Day Gift Tracker
+  // Zero horizontal scrolling across Desktop (>= 1280px), Tablet, and Mobile:
+  // - Below `xl` (< 1280px, including iPad Portrait 1024x1366, 768x1024, and Mobile):
+  //   always renders the responsive Cards layout so users never scroll horizontally.
+  // - At `xl` and above (>= 1280px, including 1366x768, 1366x1024, and 1920x1080):
+  //   defaults to a fixed-width, 100%-fit Table with optional switch to 2-column Cards.
   // ============================================================================
-  const cardsContainerClass =
-    displayMode === 'cards' ? 'block' : displayMode === 'table' ? 'hidden' : 'lg:hidden';
-  const tableContainerClass =
-    displayMode === 'table' ? 'block' : displayMode === 'cards' ? 'hidden' : 'hidden lg:block';
+  const isCardsPreferredOnDesktop = displayMode === 'cards';
+  const cardsContainerClass = isCardsPreferredOnDesktop
+    ? 'grid grid-cols-1 lg:grid-cols-2 gap-3.5'
+    : 'grid grid-cols-1 lg:grid-cols-2 gap-3.5 xl:hidden';
+  const tableContainerClass = isCardsPreferredOnDesktop ? 'hidden' : 'hidden xl:block';
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-stone-900 pb-16">
+    <div className="min-h-screen bg-[#FAF7F2] text-stone-900 pb-16 overflow-x-clip">
       {/* Top Sticky Organizer Bar */}
       <header className="sticky top-0 z-40 bg-stone-900 text-white border-b border-stone-800 shadow-md">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
             <Link
               href="/"
               aria-label="Back to Main Page"
@@ -802,18 +819,18 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 }
                 setIsReturningHome(true);
               }}
-              className={`inline-flex items-center gap-1.5 text-xs font-semibold text-stone-200 hover:text-white bg-stone-800 hover:bg-stone-700 px-3 py-2 rounded-xl border border-stone-700 transition-colors shrink-0 ${
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold text-stone-200 hover:text-white bg-stone-800 hover:bg-stone-700 px-2.5 sm:px-3 py-2 rounded-xl border border-stone-700 transition-colors shrink-0 whitespace-nowrap ${
                 isReturningHome ? 'opacity-80 cursor-wait pointer-events-none' : ''
               }`}
             >
               <BackToMainPageContent isNavigating={isReturningHome} />
             </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="font-black text-base sm:text-lg tracking-tight text-white truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="font-black text-sm sm:text-lg tracking-tight text-white truncate">
                   Christmas Day Gift Tracker
                 </h1>
-                <span className="hidden md:inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 shrink-0">
+                <span className="hidden lg:inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 shrink-0">
                   <ShieldCheck className="w-3 h-3" />
                   <span>Organizer Only</span>
                 </span>
@@ -824,17 +841,17 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleExport('xlsx')}
               disabled={downloadingFormat !== null || records.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               {downloadingFormat === 'xlsx' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300 shrink-0" />
               ) : (
-                <FileSpreadsheet className="w-3.5 h-3.5 text-amber-300" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               )}
               <span>Excel</span>
             </button>
@@ -843,12 +860,12 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               type="button"
               onClick={() => void handleExport('csv')}
               disabled={downloadingFormat !== null || records.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:bg-stone-800/50 text-stone-100 text-xs font-bold border border-stone-700 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:bg-stone-800/50 text-stone-100 text-xs font-bold border border-stone-700 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
               {downloadingFormat === 'csv' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300 shrink-0" />
               ) : (
-                <FileText className="w-3.5 h-3.5 text-amber-300" />
+                <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               )}
               <span>CSV</span>
             </button>
@@ -858,18 +875,18 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               onClick={() => void loadData()}
               disabled={isLoadingData}
               aria-label="Refresh tracking data"
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 transition-colors cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin text-amber-300' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isLoadingData ? 'animate-spin text-amber-300' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
             <button
               type="button"
               onClick={() => void handleLock()}
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-stone-800 hover:bg-rose-950 text-stone-200 hover:text-rose-200 text-xs font-bold border border-stone-700 transition-colors cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-rose-950 text-stone-200 hover:text-rose-200 text-xs font-bold border border-stone-700 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5 text-amber-400" />
+              <LogOut className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>Lock</span>
             </button>
           </div>
@@ -1048,8 +1065,8 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         >
           <div className="flex flex-col md:flex-row gap-2.5 md:items-center justify-between">
             {/* Search Input */}
-            <div className="relative flex-1 max-w-xl">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-0 md:max-w-xl">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -1069,7 +1086,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               )}
             </div>
 
-            {/* Right controls: Unassigned quick toggle + View Mode + Reset */}
+            {/* Right controls: Unassigned quick toggle + Mobile Filters Toggle + Desktop Cards/Table Toggle + Reset */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -1077,7 +1094,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                   setAssignmentFilter((prev) => (prev === 'unassigned' ? 'all' : 'unassigned'))
                 }
                 aria-pressed={assignmentFilter === 'unassigned'}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                   assignmentFilter === 'unassigned'
                     ? 'bg-amber-700 text-white border-amber-700'
                     : 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
@@ -1086,17 +1103,35 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 Unassigned ({summary.unassignedRecipients})
               </button>
 
+              {/* Mobile-only collapsible filter toggle so cards stay easy to reach */}
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters((prev) => !prev)}
+                aria-expanded={showMobileFilters}
+                aria-controls="tracker-filter-dropdowns"
+                className="md:hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
+                <span>Filters</span>
+                {activeDropdownFilterCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#0f4c3a] text-white text-[10px] font-bold leading-none tabular-nums">
+                    {activeDropdownFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Cards / Table toggle shown at xl+ (>= 1280px) where table fits with zero horizontal scroll */}
               <div
                 role="group"
                 aria-label="Tracker display view"
-                className="inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200"
+                className="hidden xl:inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200"
               >
                 <button
                   type="button"
                   onClick={() => setDisplayMode('cards')}
-                  aria-pressed={displayMode === 'cards'}
+                  aria-pressed={isCardsPreferredOnDesktop}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    displayMode === 'cards'
+                    isCardsPreferredOnDesktop
                       ? 'bg-[#0f4c3a] text-white'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
@@ -1107,9 +1142,9 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 <button
                   type="button"
                   onClick={() => setDisplayMode('table')}
-                  aria-pressed={displayMode === 'table'}
+                  aria-pressed={!isCardsPreferredOnDesktop}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    displayMode === 'table'
+                    !isCardsPreferredOnDesktop
                       ? 'bg-[#0f4c3a] text-white'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
@@ -1123,22 +1158,27 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 <button
                   type="button"
                   onClick={resetAllFilters}
-                  className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>Reset Filters</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* Filter Dropdowns Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1 border-t border-stone-100">
+          {/* Filter Dropdowns Row — collapsible on mobile (< md), multi-row on tablet, single compact row on desktop */}
+          <div
+            id="tracker-filter-dropdowns"
+            className={`${
+              showMobileFilters ? 'grid' : 'hidden md:grid'
+            } grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 pt-2 border-t border-stone-100`}
+          >
             <select
               value={groupFilter}
               onChange={(e) => setGroupFilter(e.target.value)}
               aria-label="Filter by family group"
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer truncate"
             >
               <option value="all">All Family Groups ({familyGroups.length})</option>
               {familyGroups.map((g) => (
@@ -1152,7 +1192,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               value={pickerFilter}
               onChange={(e) => setPickerFilter(e.target.value)}
               aria-label="Filter by Picked By"
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer truncate"
             >
               <option value="all">Picked By: Anyone</option>
               {roster.map((p) => (
@@ -1166,7 +1206,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               value={assignmentFilter}
               onChange={(e) => setAssignmentFilter(e.target.value as AssignmentFilter)}
               aria-label="Filter by picker assignment status"
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer truncate"
             >
               <option value="all">Assignment: All</option>
               <option value="assigned">Assigned Pickers</option>
@@ -1179,7 +1219,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 setFulfillmentFilter(e.target.value as 'all' | FulfillmentStatusValue)
               }
               aria-label="Filter by fulfillment status"
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer truncate"
             >
               <option value="all">Fulfillment: All Statuses</option>
               {FULFILLMENT_STATUS_OPTIONS.map((opt) => (
@@ -1193,7 +1233,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
               value={outcomeFilter}
               onChange={(e) => setOutcomeFilter(e.target.value as 'all' | OrganizerOutcomeValue)}
               aria-label="Filter by organizer outcome"
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-800 cursor-pointer truncate"
             >
               <option value="all">Outcome: All Outcomes</option>
               {ORGANIZER_OUTCOME_OPTIONS.map((opt) => (
@@ -1204,7 +1244,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
             </select>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-stone-500 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 pt-0.5">
             <span>
               Showing <strong className="text-stone-900">{filteredRecords.length}</strong> of{' '}
               <strong className="text-stone-900">{records.length}</strong> registered recipients
@@ -1242,9 +1282,9 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         ) : (
           <>
             {/* ================================================================
-                VIEW 1: MOBILE / TOUCH-FIRST CARD VIEW
+                VIEW 1: RESPONSIVE RECIPIENT CARDS (Mobile, Tablet Portrait, & Desktop Cards Mode)
                ================================================================ */}
-            <div className={`space-y-3 ${cardsContainerClass}`}>
+            <div className={cardsContainerClass}>
               {filteredRecords.map((record, index) => {
                 const draft = getEffectiveDraft(record);
                 const dirty = isRowDirty(record);
@@ -1265,12 +1305,13 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 return (
                   <article
                     key={record.recipientId}
-                    className={`bg-white rounded-2xl border p-4 shadow-xs space-y-3.5 transition-colors ${
+                    className={`min-w-0 bg-white rounded-2xl border p-3.5 sm:p-4 shadow-xs space-y-3.5 transition-colors flex flex-col justify-between ${
                       dirty ? 'border-amber-400 ring-1 ring-amber-300' : 'border-[#e5ded3]'
                     }`}
                   >
+                    <div className="space-y-3.5 min-w-0">
                     {/* Top Row: Recipient + Wishlist Thumbnail + Pricing */}
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <ThumbnailCell
                         imageUrl={record.imageUrl}
                         giftName={record.giftName}
@@ -1287,12 +1328,12 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-[11px] font-mono text-stone-400">#{index + 1}</span>
-                            <h2 className="font-extrabold text-base text-stone-900 leading-tight truncate">
+                            <span className="text-[11px] font-mono tabular-nums text-stone-400 shrink-0">#{index + 1}</span>
+                            <h2 className="font-extrabold text-base text-stone-900 leading-tight break-words">
                               {record.recipientName}
                             </h2>
                           </div>
-                          <span className="text-[10px] font-bold bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full border border-stone-200">
+                          <span className="text-[10px] font-bold bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full border border-stone-200 max-w-full break-words">
                             {record.familyGroupName}
                           </span>
                         </div>
@@ -1316,34 +1357,38 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                       </div>
                     </div>
 
-                    {/* Compact Financial Strip */}
-                    <div className="grid grid-cols-4 gap-2 bg-[#FAF7F2] rounded-xl p-2.5 border border-[#e5ded3] text-[11px]">
-                      <div>
+                    {/* Compact Financial Strip — 2x2 on narrow phones, 4-across on sm+ */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#FAF7F2] rounded-xl p-2.5 border border-[#e5ded3] text-[11px] tabular-nums">
+                      <div className="min-w-0">
                         <span className="text-stone-500 block">Unit / Qty</span>
-                        <strong className="text-stone-900">
+                        <strong className="text-stone-900 whitespace-nowrap">
                           {record.unitPrice !== null
                             ? `₱${record.unitPrice.toLocaleString()} × ${record.quantity ?? 1}`
                             : '—'}
                         </strong>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-stone-500 block">Total</span>
-                        <strong className="text-stone-900">
+                        <strong className="text-stone-900 whitespace-nowrap">
                           {record.totalCost !== null ? `₱${record.totalCost.toLocaleString()}` : '—'}
                         </strong>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-stone-500 block">Budget</span>
-                        <strong className="text-stone-700">₱{record.budget}</strong>
+                        <strong className="text-stone-700 whitespace-nowrap">₱{record.budget}</strong>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-stone-500 block">Excess</span>
                         <strong
-                          className={
+                          className={`whitespace-nowrap ${
                             record.excess && record.excess > 0 ? 'text-amber-800' : 'text-emerald-700'
-                          }
+                          }`}
                         >
-                          {record.excess !== null ? `₱${record.excess.toLocaleString()}` : '—'}
+                          {record.excess !== null
+                            ? record.excess > 0
+                              ? `+₱${record.excess.toLocaleString()}`
+                              : '₱0'
+                            : '—'}
                         </strong>
                       </div>
                     </div>
@@ -1588,9 +1633,9 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                             {(historyCache[record.recipientId] || []).slice(0, 8).map((entry) => (
                               <li
                                 key={entry.id}
-                                className="bg-white rounded-lg border border-stone-200 p-2 space-y-0.5 text-[11px]"
+                                className="bg-white rounded-lg border border-stone-200 p-2 space-y-0.5 text-[11px] break-words"
                               >
-                                <div className="flex items-center justify-between text-stone-500">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-stone-500">
                                   <span className="font-semibold text-stone-700">
                                     {entry.actionSource.startsWith('quick:')
                                       ? `Quick Action (${entry.actionSource.replace('quick:', '')})`
@@ -1619,380 +1664,387 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                         )}
                       </div>
                     )}
+                    </div>
                   </article>
                 );
               })}
             </div>
 
             {/* ================================================================
-                VIEW 2: TABLET & DESKTOP TABLE VIEW
+                VIEW 2: DESKTOP & LANDSCAPE TABLE VIEW (>= 1280px, ZERO horizontal scroll)
                ================================================================ */}
             <div className={tableContainerClass}>
               <div className="bg-white rounded-2xl border border-[#e5ded3] shadow-xs overflow-hidden">
-                <div className="xl:hidden px-4 py-2 bg-[#FAF7F2] border-b border-[#e5ded3] flex items-center justify-between text-[11px] font-semibold text-stone-600">
-                  <span>{filteredRecords.length} recipients</span>
-                  <span className="inline-flex items-center gap-1 text-stone-500">
-                    <span>Scroll horizontally for all columns</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </span>
-                </div>
+                <table className="w-full table-fixed text-left border-collapse text-xs">
+                  <colgroup>
+                    <col className="w-[14%]" />
+                    <col className="w-[15%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[14%]" />
+                  </colgroup>
+                  <thead>
+                    <tr className="bg-[#FAF7F2] text-stone-600 text-[10.5px] font-bold uppercase tracking-wider border-b border-[#e5ded3]">
+                      <th scope="col" className="py-3 px-2.5">Recipient &amp; Group</th>
+                      <th scope="col" className="py-3 px-2.5">Wishlist Gift &amp; Specs</th>
+                      <th scope="col" className="py-3 px-2.5 text-right">Cost / Excess</th>
+                      <th scope="col" className="py-3 px-2.5">Picked By</th>
+                      <th scope="col" className="py-3 px-2.5">Fulfillment Status</th>
+                      <th scope="col" className="py-3 px-2.5">Organizer Outcome</th>
+                      <th scope="col" className="py-3 px-2.5">Organizer Notes</th>
+                      <th scope="col" className="py-3 px-2.5 text-right">Actions &amp; Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {filteredRecords.map((record, index) => {
+                      const draft = getEffectiveDraft(record);
+                      const dirty = isRowDirty(record);
+                      const saving = Boolean(savingIds[record.recipientId]);
+                      const savedFlash = Boolean(rowSavedFlash[record.recipientId]);
+                      const warnings = getPickerWarnings(
+                        record.recipientId,
+                        draft.pickerId,
+                        effectiveAssignments
+                      );
+                      const notesValidation = validateTrackerNotes(draft.notes);
+                      const displayError =
+                        rowError[record.recipientId] ||
+                        (!notesValidation.isValid ? notesValidation.error : '');
+                      const pickerName = draft.pickerId
+                        ? rosterById.get(draft.pickerId)?.name || draft.pickerId
+                        : null;
+                      const isHistoryOpen = expandedHistoryId === record.recipientId;
 
-                <div className="overflow-x-auto w-full">
-                  <table className="w-full min-w-[1260px] text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#FAF7F2] text-stone-600 text-[11px] font-bold uppercase tracking-wider border-b border-[#e5ded3]">
-                        <th scope="col" className="py-3 px-3">Recipient &amp; Group</th>
-                        <th scope="col" className="py-3 px-3">Wishlist Gift &amp; Specs</th>
-                        <th scope="col" className="py-3 px-3 text-right whitespace-nowrap">Cost / Excess</th>
-                        <th scope="col" className="py-3 px-3">Picked By</th>
-                        <th scope="col" className="py-3 px-3">Fulfillment Status</th>
-                        <th scope="col" className="py-3 px-3">Organizer Outcome</th>
-                        <th scope="col" className="py-3 px-3">Organizer Notes</th>
-                        <th scope="col" className="py-3 px-3 text-right">Actions &amp; Updated</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      {filteredRecords.map((record, index) => {
-                        const draft = getEffectiveDraft(record);
-                        const dirty = isRowDirty(record);
-                        const saving = Boolean(savingIds[record.recipientId]);
-                        const savedFlash = Boolean(rowSavedFlash[record.recipientId]);
-                        const warnings = getPickerWarnings(
-                          record.recipientId,
-                          draft.pickerId,
-                          effectiveAssignments
-                        );
-                        const notesValidation = validateTrackerNotes(draft.notes);
-                        const displayError =
-                          rowError[record.recipientId] ||
-                          (!notesValidation.isValid ? notesValidation.error : '');
-                        const pickerName = draft.pickerId
-                          ? rosterById.get(draft.pickerId)?.name || draft.pickerId
-                          : null;
-                        const isHistoryOpen = expandedHistoryId === record.recipientId;
-
-                        return (
-                          <React.Fragment key={record.recipientId}>
-                            <tr
-                              className={`align-top transition-colors ${
-                                dirty ? 'bg-amber-50/40' : 'hover:bg-stone-50/60'
-                              }`}
-                            >
-                              {/* 1. Recipient & Family Group */}
-                              <td className="py-3 px-3 whitespace-nowrap">
-                                <div className="flex items-start gap-2.5">
-                                  <ThumbnailCell
-                                    imageUrl={record.imageUrl}
-                                    giftName={record.giftName}
-                                    onPreview={() => {
-                                      if (record.imageUrl) {
-                                        setPreviewImage({
-                                          url: record.imageUrl,
-                                          title: record.giftName || 'Wishlist Item',
-                                          recipientName: record.recipientName,
-                                        });
-                                      }
-                                    }}
-                                  />
-                                  <div>
-                                    <div className="font-extrabold text-stone-900 text-sm">
-                                      <span className="text-[10px] font-mono text-stone-400 mr-1">
-                                        #{index + 1}
-                                      </span>
-                                      {record.recipientName}
-                                    </div>
-                                    <span className="inline-block mt-0.5 text-[10px] font-bold bg-stone-100 text-stone-600 px-2 py-0.5 rounded-full border border-stone-200">
-                                      {record.familyGroupName}
-                                    </span>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* 2. Wishlist Gift & Specs */}
-                              <td className="py-3 px-3 max-w-[230px]">
-                                {record.hasWishlist ? (
-                                  <div className="space-y-0.5">
-                                    <div className="font-bold text-stone-900 leading-snug break-words">
-                                      {record.giftName}
-                                    </div>
-                                    {record.specifications && (
-                                      <p className="text-[11px] text-stone-500 break-words leading-snug line-clamp-2">
-                                        {record.specifications}
-                                      </p>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <span className="italic text-stone-400">Not submitted yet</span>
-                                )}
-                              </td>
-
-                              {/* 3. Unit Price / Qty / Total / Budget / Excess */}
-                              <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
-                                {record.hasWishlist && record.totalCost !== null ? (
-                                  <div className="space-y-0.5">
-                                    <div className="font-extrabold text-stone-900">
-                                      ₱{record.totalCost.toLocaleString()}
-                                    </div>
-                                    <div className="text-[10px] text-stone-500">
-                                      ₱{record.unitPrice?.toLocaleString()} × {record.quantity ?? 1} (Cap ₱{record.budget})
-                                    </div>
-                                    <div>
-                                      {record.excess && record.excess > 0 ? (
-                                        <span className="inline-block text-[10px] font-bold bg-amber-50 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300">
-                                          +₱{record.excess.toLocaleString()} excess
-                                        </span>
-                                      ) : (
-                                        <span className="text-[10px] font-semibold text-emerald-700">
-                                          ₱0 excess
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <span className="text-stone-400">Cap ₱{record.budget} / —</span>
-                                )}
-                              </td>
-
-                              {/* 4. Picked By Dropdown + Warnings */}
-                              <td className="py-3 px-3 min-w-[185px]">
-                                <select
-                                  aria-label={`Picked by for ${record.recipientName}`}
-                                  value={draft.pickerId ?? ''}
-                                  onChange={(e) =>
-                                    updateDraftField(record, 'pickerId', e.target.value || null)
-                                  }
-                                  className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
-                                >
-                                  <option value="">Unassigned</option>
-                                  {roster.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                {warnings.isSelfPick && (
-                                  <p className="mt-1 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded px-1.5 py-1">
-                                    ⚠ Self-pick assigned
-                                  </p>
-                                )}
-                                {warnings.duplicateRecipients.length > 0 && (
-                                  <p className="mt-1 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded px-1.5 py-1">
-                                    ⚠ {pickerName} also picked: {warnings.duplicateRecipients.join(', ')}
-                                  </p>
-                                )}
-                              </td>
-
-                              {/* 5. Fulfillment Status */}
-                              <td className="py-3 px-3 min-w-[165px]">
-                                <select
-                                  aria-label={`Fulfillment status for ${record.recipientName}`}
-                                  value={draft.fulfillmentStatus}
-                                  onChange={(e) =>
-                                    updateDraftField(
-                                      record,
-                                      'fulfillmentStatus',
-                                      e.target.value as FulfillmentStatusValue
-                                    )
-                                  }
-                                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${getFulfillmentBadgeClasses(
-                                    draft.fulfillmentStatus
-                                  )}`}
-                                >
-                                  {FULFILLMENT_STATUS_OPTIONS.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-
-                              {/* 6. Organizer Outcome */}
-                              <td className="py-3 px-3 min-w-[160px]">
-                                <select
-                                  aria-label={`Organizer outcome for ${record.recipientName}`}
-                                  value={draft.organizerOutcome}
-                                  onChange={(e) =>
-                                    updateDraftField(
-                                      record,
-                                      'organizerOutcome',
-                                      e.target.value as OrganizerOutcomeValue
-                                    )
-                                  }
-                                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${getOutcomeBadgeClasses(
-                                    draft.organizerOutcome
-                                  )}`}
-                                >
-                                  {ORGANIZER_OUTCOME_OPTIONS.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-
-                              {/* 7. Organizer Notes */}
-                              <td className="py-3 px-3 min-w-[200px]">
-                                <textarea
-                                  aria-label={`Organizer notes for ${record.recipientName}`}
-                                  rows={2}
-                                  value={draft.notes}
-                                  onChange={(e) => updateDraftField(record, 'notes', e.target.value)}
-                                  placeholder="Optional notes (min 3 chars)..."
-                                  maxLength={1000}
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+                      return (
+                        <React.Fragment key={record.recipientId}>
+                          <tr
+                            className={`align-top transition-colors ${
+                              dirty ? 'bg-amber-50/40' : 'hover:bg-stone-50/60'
+                            }`}
+                          >
+                            {/* 1. Recipient & Family Group */}
+                            <td className="py-3 px-2.5 min-w-0">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <ThumbnailCell
+                                  size="sm"
+                                  imageUrl={record.imageUrl}
+                                  giftName={record.giftName}
+                                  onPreview={() => {
+                                    if (record.imageUrl) {
+                                      setPreviewImage({
+                                        url: record.imageUrl,
+                                        title: record.giftName || 'Wishlist Item',
+                                        recipientName: record.recipientName,
+                                      });
+                                    }
+                                  }}
                                 />
-                                {displayError && (
-                                  <p role="alert" className="mt-1 text-[10px] font-semibold text-rose-700">
-                                    {displayError}
-                                  </p>
-                                )}
-                              </td>
-
-                              {/* 8. Save / Quick Actions / Last Updated */}
-                              <td className="py-3 px-3 text-right min-w-[200px] space-y-2">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {savedFlash && !dirty && (
-                                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700">
-                                      <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-extrabold text-stone-900 text-xs leading-snug break-words">
+                                    <span className="text-[10px] font-mono tabular-nums text-stone-400 mr-1">
+                                      #{index + 1}
                                     </span>
-                                  )}
-                                  {dirty && (
-                                    <button
-                                      type="button"
-                                      disabled={saving}
-                                      onClick={() => discardDraft(record.recipientId)}
-                                      className="px-2 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-semibold cursor-pointer"
-                                    >
-                                      Discard
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={saving || !dirty || !notesValidation.isValid}
-                                    onClick={() => void executeSave(record, draft, 'manual')}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed"
-                                  >
-                                    {saving ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : (
-                                      <Save className="w-3 h-3" />
-                                    )}
-                                    <span>Save</span>
-                                  </button>
-                                </div>
-
-                                {/* Compact Quick Action Chips */}
-                                <div className="flex flex-wrap justify-end gap-1">
-                                  {CHRISTMAS_QUICK_ACTIONS.map((action) => (
-                                    <button
-                                      key={action.id}
-                                      type="button"
-                                      disabled={saving}
-                                      onClick={() => handleQuickActionClick(record, action)}
-                                      title={action.description}
-                                      className="px-2 py-1 rounded bg-[#FAF7F2] hover:bg-amber-100 text-stone-700 border border-[#e5ded3] text-[10px] font-semibold cursor-pointer disabled:opacity-50"
-                                    >
-                                      {action.shortLabel}
-                                    </button>
-                                  ))}
-                                </div>
-
-                                <div className="flex items-center justify-end gap-2 text-[10px] text-stone-400">
-                                  <span>
-                                    {record.updatedAt
-                                      ? formatPhilippineTimestamp(record.updatedAt)
-                                      : 'Not yet updated'}
+                                    {record.recipientName}
+                                  </div>
+                                  <span className="inline-block mt-1 max-w-full text-[10px] font-bold bg-stone-100 text-stone-600 px-1.5 py-0.5 rounded-md border border-stone-200 leading-tight break-words">
+                                    {record.familyGroupName}
                                   </span>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* 2. Wishlist Gift & Specs (full wrapping, never clipped) */}
+                            <td className="py-3 px-2.5 min-w-0">
+                              {record.hasWishlist ? (
+                                <div className="space-y-1 min-w-0">
+                                  <div className="font-bold text-stone-900 leading-snug break-words">
+                                    {record.giftName}
+                                  </div>
+                                  {record.specifications && (
+                                    <p className="text-[11px] text-stone-500 break-words leading-snug">
+                                      {record.specifications}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="italic text-stone-400">Not submitted yet</span>
+                              )}
+                            </td>
+
+                            {/* 3. Unit Price / Qty / Total / Budget / Excess */}
+                            <td className="py-3 px-2.5 text-right tabular-nums min-w-0">
+                              {record.hasWishlist && record.totalCost !== null ? (
+                                <div className="space-y-0.5">
+                                  <div className="font-extrabold text-stone-900 whitespace-nowrap">
+                                    ₱{record.totalCost.toLocaleString()}
+                                  </div>
+                                  <div className="text-[10px] text-stone-500 leading-tight">
+                                    <span className="whitespace-nowrap">
+                                      ₱{record.unitPrice?.toLocaleString()} × {record.quantity ?? 1}
+                                    </span>
+                                    <span className="block text-stone-400 whitespace-nowrap">
+                                      Cap ₱{record.budget}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    {record.excess && record.excess > 0 ? (
+                                      <span className="inline-block whitespace-nowrap text-[10px] font-bold bg-amber-50 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300">
+                                        +₱{record.excess.toLocaleString()}
+                                      </span>
+                                    ) : (
+                                      <span className="whitespace-nowrap text-[10px] font-semibold text-emerald-700">
+                                        ₱0 excess
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-stone-400 whitespace-nowrap">Cap ₱{record.budget}</span>
+                              )}
+                            </td>
+
+                            {/* 4. Picked By Dropdown + Warnings */}
+                            <td className="py-3 px-2 min-w-0">
+                              <select
+                                aria-label={`Picked by for ${record.recipientName}`}
+                                value={draft.pickerId ?? ''}
+                                onChange={(e) =>
+                                  updateDraftField(record, 'pickerId', e.target.value || null)
+                                }
+                                className="w-full min-w-0 min-h-[36px] px-2 py-1.5 rounded-lg border border-stone-300 bg-white text-[11px] font-semibold text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+                              >
+                                <option value="">Unassigned</option>
+                                {roster.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                              {warnings.isSelfPick && (
+                                <p className="mt-1 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded px-1.5 py-1 break-words leading-tight">
+                                  ⚠ Self-pick
+                                </p>
+                              )}
+                              {warnings.duplicateRecipients.length > 0 && (
+                                <p className="mt-1 text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded px-1.5 py-1 break-words leading-tight">
+                                  ⚠ {pickerName} also picked: {warnings.duplicateRecipients.join(', ')}
+                                </p>
+                              )}
+                            </td>
+
+                            {/* 5. Fulfillment Status */}
+                            <td className="py-3 px-2 min-w-0">
+                              <select
+                                aria-label={`Fulfillment status for ${record.recipientName}`}
+                                value={draft.fulfillmentStatus}
+                                onChange={(e) =>
+                                  updateDraftField(
+                                    record,
+                                    'fulfillmentStatus',
+                                    e.target.value as FulfillmentStatusValue
+                                  )
+                                }
+                                className={`w-full min-w-0 min-h-[36px] px-2 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${getFulfillmentBadgeClasses(
+                                  draft.fulfillmentStatus
+                                )}`}
+                              >
+                                {FULFILLMENT_STATUS_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            {/* 6. Organizer Outcome */}
+                            <td className="py-3 px-2 min-w-0">
+                              <select
+                                aria-label={`Organizer outcome for ${record.recipientName}`}
+                                value={draft.organizerOutcome}
+                                onChange={(e) =>
+                                  updateDraftField(
+                                    record,
+                                    'organizerOutcome',
+                                    e.target.value as OrganizerOutcomeValue
+                                  )
+                                }
+                                className={`w-full min-w-0 min-h-[36px] px-2 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] ${getOutcomeBadgeClasses(
+                                  draft.organizerOutcome
+                                )}`}
+                              >
+                                {ORGANIZER_OUTCOME_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            {/* 7. Organizer Notes */}
+                            <td className="py-3 px-2 min-w-0">
+                              <textarea
+                                aria-label={`Organizer notes for ${record.recipientName}`}
+                                rows={2}
+                                value={draft.notes}
+                                onChange={(e) => updateDraftField(record, 'notes', e.target.value)}
+                                placeholder="Optional notes (min 3 chars)..."
+                                maxLength={1000}
+                                className="w-full min-w-0 px-2 py-1.5 rounded-lg border border-stone-300 bg-white text-[11px] text-stone-900 leading-snug resize-y focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a]"
+                              />
+                              {displayError && (
+                                <p role="alert" className="mt-1 text-[10px] font-semibold text-rose-700 break-words leading-tight">
+                                  {displayError}
+                                </p>
+                              )}
+                            </td>
+
+                            {/* 8. Save / Quick Actions / Last Updated */}
+                            <td className="py-3 px-2.5 text-right min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                {savedFlash && !dirty && (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Saved
+                                  </span>
+                                )}
+                                {dirty && (
                                   <button
                                     type="button"
-                                    onClick={() => void handleToggleHistory(record.recipientId)}
-                                    className="text-stone-600 hover:text-stone-900 font-semibold underline cursor-pointer"
+                                    disabled={saving}
+                                    onClick={() => discardDraft(record.recipientId)}
+                                    className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-semibold cursor-pointer"
                                   >
-                                    {isHistoryOpen ? 'Hide History' : 'History'}
+                                    Discard
                                   </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={saving || !dirty || !notesValidation.isValid}
+                                  onClick={() => void executeSave(record, draft, 'manual')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  {saving ? (
+                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  ) : (
+                                    <Save className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span>Save</span>
+                                </button>
+                              </div>
+
+                              {/* Compact Quick Action Chips */}
+                              <div className="flex flex-wrap justify-end gap-1">
+                                {CHRISTMAS_QUICK_ACTIONS.map((action) => (
+                                  <button
+                                    key={action.id}
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => handleQuickActionClick(record, action)}
+                                    title={action.description}
+                                    className="px-1.5 py-1 rounded bg-[#FAF7F2] hover:bg-amber-100 text-stone-700 border border-[#e5ded3] text-[10px] font-semibold cursor-pointer disabled:opacity-50 leading-none"
+                                  >
+                                    {action.shortLabel}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="space-y-0.5 text-[10px] text-stone-400">
+                                <div className="leading-tight break-words">
+                                  {record.updatedAt
+                                    ? formatPhilippineTimestamp(record.updatedAt)
+                                    : 'Not yet updated'}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleHistory(record.recipientId)}
+                                  className="text-stone-600 hover:text-stone-900 font-semibold underline cursor-pointer"
+                                >
+                                  {isHistoryOpen ? 'Hide History' : 'History'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {/* Expandable History Row in Table View */}
+                          {isHistoryOpen && (
+                            <tr className="bg-stone-50">
+                              <td colSpan={8} className="px-4 py-3">
+                                <div className="space-y-2">
+                                  <div className="text-[11px] font-bold text-stone-700 flex items-center gap-1.5">
+                                    <History className="w-3.5 h-3.5" />
+                                    <span>Change History for {record.recipientName}</span>
+                                  </div>
+                                  {loadingHistoryId === record.recipientId ? (
+                                    <div className="flex items-center gap-2 text-stone-500 text-xs">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      <span>Loading history...</span>
+                                    </div>
+                                  ) : historyError[record.recipientId] ? (
+                                    <p className="text-rose-700 text-xs">
+                                      {historyError[record.recipientId]}
+                                    </p>
+                                  ) : (historyCache[record.recipientId] || []).length === 0 ? (
+                                    <p className="text-stone-500 text-xs italic">
+                                      No saved changes recorded yet.
+                                    </p>
+                                  ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                      {(historyCache[record.recipientId] || [])
+                                        .slice(0, 6)
+                                        .map((entry) => (
+                                          <div
+                                            key={entry.id}
+                                            className="bg-white rounded-lg border border-stone-200 p-2 text-[11px] space-y-0.5 break-words"
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-1 text-stone-500">
+                                              <span className="font-semibold text-stone-700">
+                                                {entry.actionSource.startsWith('quick:')
+                                                  ? `Quick Action (${entry.actionSource.replace('quick:', '')})`
+                                                  : 'Manual Save'}
+                                              </span>
+                                              <span>{formatPhilippineTimestamp(entry.changedAt)}</span>
+                                            </div>
+                                            <div className="text-stone-700">
+                                              Picker:{' '}
+                                              <strong>
+                                                {entry.newPickerId
+                                                  ? rosterById.get(entry.newPickerId)?.name ||
+                                                    entry.newPickerId
+                                                  : 'Unassigned'}
+                                              </strong>{' '}
+                                              • Fulfillment:{' '}
+                                              <strong>
+                                                {getFulfillmentStatusLabel(
+                                                  entry.newFulfillmentStatus
+                                                )}
+                                              </strong>{' '}
+                                              • Outcome:{' '}
+                                              <strong>
+                                                {getOrganizerOutcomeLabel(
+                                                  entry.newOrganizerOutcome
+                                                )}
+                                              </strong>
+                                            </div>
+                                            {entry.newNotes && (
+                                              <div className="text-stone-600 italic">
+                                                &ldquo;{entry.newNotes}&rdquo;
+                                              </div>
+                                            )}
+                                          </div>
+                                        ))}
+                                    </div>
+                                  )}
                                 </div>
                               </td>
                             </tr>
-
-                            {/* Expandable History Row in Table View */}
-                            {isHistoryOpen && (
-                              <tr className="bg-stone-50">
-                                <td colSpan={8} className="px-4 py-3">
-                                  <div className="space-y-2">
-                                    <div className="text-[11px] font-bold text-stone-700 flex items-center gap-1.5">
-                                      <History className="w-3.5 h-3.5" />
-                                      <span>Change History for {record.recipientName}</span>
-                                    </div>
-                                    {loadingHistoryId === record.recipientId ? (
-                                      <div className="flex items-center gap-2 text-stone-500 text-xs">
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                        <span>Loading history...</span>
-                                      </div>
-                                    ) : historyError[record.recipientId] ? (
-                                      <p className="text-rose-700 text-xs">
-                                        {historyError[record.recipientId]}
-                                      </p>
-                                    ) : (historyCache[record.recipientId] || []).length === 0 ? (
-                                      <p className="text-stone-500 text-xs italic">
-                                        No saved changes recorded yet.
-                                      </p>
-                                    ) : (
-                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                        {(historyCache[record.recipientId] || [])
-                                          .slice(0, 6)
-                                          .map((entry) => (
-                                            <div
-                                              key={entry.id}
-                                              className="bg-white rounded-lg border border-stone-200 p-2 text-[11px] space-y-0.5"
-                                            >
-                                              <div className="flex items-center justify-between text-stone-500">
-                                                <span className="font-semibold text-stone-700">
-                                                  {entry.actionSource.startsWith('quick:')
-                                                    ? `Quick Action (${entry.actionSource.replace('quick:', '')})`
-                                                    : 'Manual Save'}
-                                                </span>
-                                                <span>{formatPhilippineTimestamp(entry.changedAt)}</span>
-                                              </div>
-                                              <div className="text-stone-700">
-                                                Picker:{' '}
-                                                <strong>
-                                                  {entry.newPickerId
-                                                    ? rosterById.get(entry.newPickerId)?.name ||
-                                                      entry.newPickerId
-                                                    : 'Unassigned'}
-                                                </strong>{' '}
-                                                • Fulfillment:{' '}
-                                                <strong>
-                                                  {getFulfillmentStatusLabel(
-                                                    entry.newFulfillmentStatus
-                                                  )}
-                                                </strong>{' '}
-                                                • Outcome:{' '}
-                                                <strong>
-                                                  {getOrganizerOutcomeLabel(
-                                                    entry.newOrganizerOutcome
-                                                  )}
-                                                </strong>
-                                              </div>
-                                              {entry.newNotes && (
-                                                <div className="text-stone-600 italic">
-                                                  &ldquo;{entry.newNotes}&rdquo;
-                                                </div>
-                                              )}
-                                            </div>
-                                          ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
           </>
