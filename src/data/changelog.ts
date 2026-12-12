@@ -105,6 +105,35 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-12-responsive-christmas-day-gift-tracker',
+    dateLabel: 'December 12, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Responsive Christmas Day Gift Tracker',
+    summary:
+      'Redesigned the Christmas Day Gift Tracker layout across desktop, iPad/tablet, and mobile screens to eliminate horizontal scrolling while keeping all recipient fields, dropdowns, notes, Quick Actions, and exports easy to use on December 25.',
+    changes: [
+      {
+        category: 'fixed',
+        title: 'Eliminated Horizontal Scrolling on Desktop and Tablets',
+        description:
+          'Replaced the oversized wide table layout with a proportional full-width desktop table that wraps long gift names, specifications, and organizer notes cleanly inside the screen width with zero sideways scrolling.',
+      },
+      {
+        category: 'improved',
+        title: 'Automatic Responsive Cards on Tablet Portrait & Mobile',
+        description:
+          'Automatically adapts narrower screens—including iPad portrait and phones—to spacious touch-friendly recipient cards with clear pricing grids, comfortable dropdowns and notes inputs, and full access to Quick Actions and change history.',
+      },
+      {
+        category: 'improved',
+        title: 'Responsive Tracker Header & Collapsible Mobile Filters',
+        description:
+          'Streamlined the top toolbar and filter controls across all screen sizes, adding a collapsible Filters toggle on phones while keeping search, Unassigned counts, Reset Filters, exports, and Lock easy to reach.',
+      },
+    ],
+  },
+  {
     id: '2026-12-12-organizer-roster-filtering-and-sorting',
     dateLabel: 'December 12, 2026',
     monthGroup: 'December 2026',
