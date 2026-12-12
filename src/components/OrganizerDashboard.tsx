@@ -29,6 +29,8 @@ import {
   StickyNote,
   Pencil,
   Plus,
+  SlidersHorizontal,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -40,6 +42,20 @@ import {
   ORGANIZER_NOTE_MAX_LENGTH,
   validateOrganizerNoteInput,
 } from '../lib/organizer/notes';
+import {
+  ActiveRosterFilterChip,
+  DEFAULT_ROSTER_FILTERS,
+  OrganizerRosterFilters,
+  OrganizerRosterSort,
+  OrganizerStatusFilter,
+  ROSTER_SORT_OPTIONS,
+  ROSTER_STATUS_OPTIONS,
+  filterAndSortOrganizerRoster,
+  getActiveRosterFilterChips,
+  getEffectiveEditedAt,
+  getRosterFilterValidationHint,
+  hasActiveRosterControls,
+} from '../lib/organizer/rosterFilter';
 import {
   loginOrganizerAction,
   logoutOrganizerAction,
@@ -90,8 +106,9 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
   // Dashboard content state
   const [activeSubTab, setActiveSubTab] = useState<'roster' | 'fulfillment' | 'settings'>('roster');
-  const [searchFilter, setSearchFilter] = useState<string>('');
-  const [groupFilter, setGroupFilter] = useState<string>('all');
+  const [rosterFilters, setRosterFilters] = useState<OrganizerRosterFilters>(DEFAULT_ROSTER_FILTERS);
+  const [rosterSortBy, setRosterSortBy] = useState<OrganizerRosterSort>('default');
+  const [showMobileAdvancedFilters, setShowMobileAdvancedFilters] = useState<boolean>(false);
 
   // Organizer Note modal & per-participant state (supports all participants with or without a wishlist)
   const [noteModalTarget, setNoteModalTarget] = useState<{
@@ -172,6 +189,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
             status: p.activeWishlist.status,
             submittedAt: p.activeWishlist.submittedAt,
             updatedAt: p.activeWishlist.updatedAt,
+            editedAt: p.activeWishlist.isEdited ? p.activeWishlist.updatedAt : undefined,
             isLate: p.activeWishlist.isLate,
             isEdited: p.activeWishlist.isEdited,
             editorAcknowledgment: p.activeWishlist.editorAcknowledgment,
@@ -932,15 +950,40 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     }
   });
 
-  const filteredRosterRecords = displayRecords.filter((p) => {
-    const matchesGroup = groupFilter === 'all' || p.groupId === groupFilter;
-    const query = searchFilter.trim().toLowerCase();
-    const matchesSearch =
-      !query ||
-      p.name.toLowerCase().includes(query) ||
-      p.groupName.toLowerCase().includes(query);
-    return matchesGroup && matchesSearch;
-  });
+  const filteredRosterRecords = filterAndSortOrganizerRoster(
+    displayRecords,
+    rosterFilters,
+    rosterSortBy
+  );
+  const hasActiveControls = hasActiveRosterControls(rosterFilters, rosterSortBy);
+  const activeFilterChips = getActiveRosterFilterChips(
+    rosterFilters,
+    rosterSortBy,
+    rosterGroups
+  );
+  const filterValidationHint = getRosterFilterValidationHint(rosterFilters);
+  const activeAdvancedFilterCount = [
+    rosterFilters.submittedFrom.trim(),
+    rosterFilters.submittedTo.trim(),
+    rosterFilters.minPrice.trim(),
+    rosterFilters.maxPrice.trim(),
+  ].filter(Boolean).length;
+
+  const handleClearRosterFilters = () => {
+    setRosterFilters(DEFAULT_ROSTER_FILTERS);
+    setRosterSortBy('default');
+  };
+
+  const handleRemoveRosterFilterChip = (key: ActiveRosterFilterChip['key']) => {
+    if (key === 'sortBy') {
+      setRosterSortBy('default');
+      return;
+    }
+    setRosterFilters((prev) => ({
+      ...prev,
+      [key]: DEFAULT_ROSTER_FILTERS[key],
+    }));
+  };
 
   const submittedRecords = displayRecords.filter((r) => !!r.wishlist);
   const noSubmissionRecords = displayRecords.filter((r) => !r.wishlist);
@@ -1258,51 +1301,331 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
       {/* --- SUB TAB 1: FULL PARTICIPANT ROSTER --- */}
       {activeSubTab === 'roster' && (
         <div className="bg-white rounded-2xl shadow-xs border border-[#e5ded3] overflow-hidden">
-          <div className="p-3.5 sm:p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-sm sm:text-base font-bold text-stone-900">
-              Master Participant Roster (
-              {filteredRosterRecords.length === displayRecords.length
-                ? `${displayRecords.length} Total`
-                : `${filteredRosterRecords.length} of ${displayRecords.length}`}
-              )
-            </h2>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-              <select
-                value={groupFilter}
-                onChange={(e) => setGroupFilter(e.target.value)}
-                aria-label="Filter roster by family group"
-                className="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-700 font-medium cursor-pointer"
+          {/* Roster Header & Live Match Counter */}
+          <div className="p-3.5 sm:p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-stone-900">
+                  Master Participant Roster
+                </h2>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-stone-100 text-stone-700 border border-stone-200 tabular-nums">
+                  Showing {filteredRosterRecords.length} of {displayRecords.length} participants
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-500">
+                Organizer-only filtering and sorting — changes apply only to this view and never modify participant data.
+              </p>
+            </div>
+
+            {hasActiveControls && (
+              <button
+                type="button"
+                onClick={handleClearRosterFilters}
+                className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 hover:text-stone-900 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <option value="all">All Family Groups</option>
-                {rosterGroups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-              <div className="relative w-full sm:w-56">
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchFilter}
-                  onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder="Filter roster..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs"
-                />
+                <RotateCcw className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                <span>Clear Filters</span>
+              </button>
+            )}
+          </div>
+
+          {/* Organizer-Only Filter & Sort Controls */}
+          <div
+            aria-label="Organizer roster filters and sorting"
+            className="p-3.5 sm:p-4 bg-[#FAF7F2]/80 border-b border-stone-200 space-y-3"
+          >
+            {/* Row 1: Participant Search, Family Group, Submission Status, Sort */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {/* Participant Name Search */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-search"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Participant Name
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="organizer-roster-search"
+                    type="text"
+                    value={rosterFilters.searchQuery}
+                    onChange={(e) =>
+                      setRosterFilters((prev) => ({ ...prev, searchQuery: e.target.value }))
+                    }
+                    placeholder="Search participant name..."
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                  />
+                  {rosterFilters.searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRosterFilters((prev) => ({ ...prev, searchQuery: '' }))
+                      }
+                      aria-label="Clear participant name search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Family Group Filter */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-group"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Family Group
+                </label>
+                <select
+                  id="organizer-roster-group"
+                  value={rosterFilters.groupId}
+                  onChange={(e) =>
+                    setRosterFilters((prev) => ({ ...prev, groupId: e.target.value }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                >
+                  <option value="all">All Groups ({rosterGroups.length})</option>
+                  {rosterGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Submission Status Filter */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-status"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Submission Status
+                </label>
+                <select
+                  id="organizer-roster-status"
+                  value={rosterFilters.status}
+                  onChange={(e) =>
+                    setRosterFilters((prev) => ({
+                      ...prev,
+                      status: e.target.value as OrganizerStatusFilter,
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                >
+                  {ROSTER_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Dedicated Sort Control */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-sort"
+                  className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  <ArrowUpDown className="w-3 h-3 text-stone-400 shrink-0" />
+                  <span>Sort By</span>
+                </label>
+                <select
+                  id="organizer-roster-sort"
+                  value={rosterSortBy}
+                  onChange={(e) => setRosterSortBy(e.target.value as OrganizerRosterSort)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                >
+                  {ROSTER_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
+
+            {/* Mobile Toggle for Date & Price Range Filters */}
+            <div className="md:hidden flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                onClick={() => setShowMobileAdvancedFilters((prev) => !prev)}
+                aria-expanded={showMobileAdvancedFilters}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900 bg-white px-3 py-1.5 rounded-lg border border-stone-300 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
+                <span>
+                  {showMobileAdvancedFilters
+                    ? 'Hide Date & Price Filters'
+                    : 'Date & Price Filters'}
+                </span>
+                {activeAdvancedFilterCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">
+                    {activeAdvancedFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Row 2: Submission Date Range (PHT) & Gift Price Range (₱) */}
+            <div
+              className={`${
+                showMobileAdvancedFilters ? 'grid' : 'hidden md:grid'
+              } grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-stone-200/80`}
+            >
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-date-from"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Submitted From (PHT)
+                </label>
+                <input
+                  id="organizer-roster-date-from"
+                  type="date"
+                  value={rosterFilters.submittedFrom}
+                  onChange={(e) =>
+                    setRosterFilters((prev) => ({ ...prev, submittedFrom: e.target.value }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-date-to"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Submitted To (PHT)
+                </label>
+                <input
+                  id="organizer-roster-date-to"
+                  type="date"
+                  value={rosterFilters.submittedTo}
+                  onChange={(e) =>
+                    setRosterFilters((prev) => ({ ...prev, submittedTo: e.target.value }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-min-price"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Min Gift Price (₱)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 font-semibold pointer-events-none">
+                    ₱
+                  </span>
+                  <input
+                    id="organizer-roster-min-price"
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={rosterFilters.minPrice}
+                    onChange={(e) =>
+                      setRosterFilters((prev) => ({ ...prev, minPrice: e.target.value }))
+                    }
+                    placeholder="e.g. 500"
+                    className="w-full pl-6 pr-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="organizer-roster-max-price"
+                  className="block text-[10px] font-bold uppercase tracking-wider text-stone-500"
+                >
+                  Max Gift Price (₱)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 font-semibold pointer-events-none">
+                    ₱
+                  </span>
+                  <input
+                    id="organizer-roster-max-price"
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={rosterFilters.maxPrice}
+                    onChange={(e) =>
+                      setRosterFilters((prev) => ({ ...prev, maxPrice: e.target.value }))
+                    }
+                    placeholder="e.g. 1000"
+                    className="w-full pl-6 pr-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Range Validation Hint (non-blocking) */}
+            {filterValidationHint && (
+              <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2 text-xs">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>{filterValidationHint}</span>
+              </div>
+            )}
+
+            {/* Active Filter Chips */}
+            {activeFilterChips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mr-0.5">
+                  Active:
+                </span>
+                {activeFilterChips.map((chip) => (
+                  <span
+                    key={chip.key}
+                    className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200 text-[11px] font-semibold"
+                  >
+                    <span>{chip.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRosterFilterChip(chip.key)}
+                      aria-label={`Remove ${chip.label}`}
+                      className="p-0.5 rounded-full hover:bg-emerald-200/70 text-emerald-800 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Mobile Roster Cards View (< md) - Zero buttons off-screen */}
           <div className="md:hidden divide-y divide-stone-100">
             {filteredRosterRecords.length === 0 ? (
-              <div className="p-8 text-center text-xs text-stone-500">
-                No participants match the current filter.
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs font-semibold text-stone-700">
+                  No participants match your current filters.
+                </p>
+                {filterValidationHint && (
+                  <p className="text-[11px] text-amber-800">{filterValidationHint}</p>
+                )}
+                {hasActiveControls && (
+                  <button
+                    type="button"
+                    onClick={handleClearRosterFilters}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Clear Filters</span>
+                  </button>
+                )}
               </div>
             ) : (
               filteredRosterRecords.map((p, idx) => {
                 const item = p.wishlist;
                 const activeNote = p.organizerNote ?? item?.organizerNote;
+                const effectiveEditedAt = getEffectiveEditedAt(p);
                 const isClearingThisNote = clearingNoteParticipantId === p.participantId;
                 return (
                   <div key={p.participantId} className="p-4 space-y-3">
@@ -1330,15 +1653,24 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                   <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700 shrink-0" /> On Time
                                 </span>
                               )}
-                              {item.isEdited && (
+                              {item.isEdited ? (
                                 <span className="whitespace-nowrap text-sky-900 bg-sky-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-sky-200">
                                   Edited
+                                </span>
+                              ) : (
+                                <span className="whitespace-nowrap text-stone-600 bg-stone-100 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-stone-200">
+                                  Original
                                 </span>
                               )}
                             </div>
                             {item.submittedAt && (
                               <span className="text-[10px] text-stone-400 block whitespace-nowrap">
-                                {formatPhilippineTimestamp(item.submittedAt)}
+                                Submitted: {formatPhilippineTimestamp(item.submittedAt)}
+                              </span>
+                            )}
+                            {effectiveEditedAt && (
+                              <span className="text-[10px] text-sky-700 block whitespace-nowrap">
+                                Edited: {formatPhilippineTimestamp(effectiveEditedAt)}
                               </span>
                             )}
                           </div>
@@ -1552,14 +1884,32 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
               <tbody className="divide-y divide-stone-100">
                 {filteredRosterRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 px-4 text-center text-xs text-stone-500">
-                      No participants match the current filter.
+                    <td colSpan={9} className="py-10 px-4 text-center">
+                      <div className="space-y-2.5">
+                        <p className="text-xs font-semibold text-stone-700">
+                          No participants match your current filters.
+                        </p>
+                        {filterValidationHint && (
+                          <p className="text-[11px] text-amber-800">{filterValidationHint}</p>
+                        )}
+                        {hasActiveControls && (
+                          <button
+                            type="button"
+                            onClick={handleClearRosterFilters}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            <span>Clear Filters</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ) : (
                   filteredRosterRecords.map((p, idx) => {
                     const item = p.wishlist;
                     const activeNote = p.organizerNote ?? item?.organizerNote;
+                    const effectiveEditedAt = getEffectiveEditedAt(p);
                     const isLongNote = Boolean(activeNote && activeNote.length > 85);
                     const isNoteExpanded = Boolean(expandedNoteIds[p.participantId]);
                     const isClearingThisNote = clearingNoteParticipantId === p.participantId;
@@ -1644,15 +1994,24 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                                     <span>On Time</span>
                                   </span>
                                 )}
-                                {item.isEdited && (
+                                {item.isEdited ? (
                                   <span className="inline-flex items-center whitespace-nowrap text-sky-900 bg-sky-50 px-2 py-0.5 rounded-full font-bold text-[10px] border border-sky-200">
                                     Edited
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center whitespace-nowrap text-stone-600 bg-stone-100 px-2 py-0.5 rounded-full font-semibold text-[10px] border border-stone-200">
+                                    Original
                                   </span>
                                 )}
                               </div>
                               {item.submittedAt && (
                                 <span className="text-[10px] text-stone-500 block whitespace-nowrap">
                                   Submitted: {formatPhilippineTimestamp(item.submittedAt)}
+                                </span>
+                              )}
+                              {effectiveEditedAt && (
+                                <span className="text-[10px] text-sky-700 block whitespace-nowrap">
+                                  Edited: {formatPhilippineTimestamp(effectiveEditedAt)}
                                 </span>
                               )}
                               {item.editorAcknowledgment && (
@@ -2430,8 +2789,16 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                 </div>
               </div>
               {inspectingGiftRecord.wishlist.submittedAt && (
-                <div className="pt-2 border-t border-stone-200 text-[11px] text-stone-500">
-                  Submitted: {formatPhilippineTimestamp(inspectingGiftRecord.wishlist.submittedAt)}
+                <div className="pt-2 border-t border-stone-200 text-[11px] text-stone-500 space-y-0.5">
+                  <div>
+                    Submitted: {formatPhilippineTimestamp(inspectingGiftRecord.wishlist.submittedAt)}
+                  </div>
+                  {getEffectiveEditedAt(inspectingGiftRecord) && (
+                    <div className="text-sky-700">
+                      Last Edited:{' '}
+                      {formatPhilippineTimestamp(getEffectiveEditedAt(inspectingGiftRecord)!)}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

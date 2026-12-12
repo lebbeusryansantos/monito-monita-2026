@@ -51,6 +51,7 @@ export interface OrganizerAuditRecord {
     status: string;
     submittedAt?: string;
     updatedAt?: string;
+    editedAt?: string;
     isLate?: boolean;
     isEdited?: boolean;
     editorAcknowledgment?: 'self' | 'behalf';
@@ -410,6 +411,9 @@ export async function getOrganizerAuditDataAction(): Promise<
               status: w.status,
               submittedAt: w.submitted_at || undefined,
               updatedAt: (hasParticipantEditedCol ? w.participant_edited_at : w.updated_at) || w.submitted_at || undefined,
+              editedAt: isEdited
+                ? (hasParticipantEditedCol ? w.participant_edited_at : w.updated_at) || undefined
+                : undefined,
               isLate: isSubmissionLate(w.submitted_at),
               isEdited,
               editorAcknowledgment: resolvedAck?.type,
