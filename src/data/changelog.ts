@@ -105,6 +105,35 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-12-organizer-roster-filtering-and-sorting',
+    dateLabel: 'December 12, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Organizer Roster Filtering and Sorting',
+    summary:
+      'Added multi-criteria filtering and deterministic sorting strictly for the Organizer Dashboard roster so organizers can quickly review all 31 submitted wishlists by family group, submission date, gift price, edit status, or participant name without affecting the public catalog.',
+    changes: [
+      {
+        category: 'added',
+        title: 'Organizer-Only Multi-Criteria Roster Filters',
+        description:
+          'Added combined filtering above the organizer roster for case-insensitive participant name search, family group selection, submission status (Original, Edited, On Time, Late, and Late & Edited), Philippine Time submission date range, and optional minimum/maximum gift price range.',
+      },
+      {
+        category: 'added',
+        title: 'Dedicated Deterministic Roster Sorting',
+        description:
+          'Added a dedicated sort menu supporting newest or oldest submissions, highest or lowest gift prices, participant names A–Z or Z–A, and recently or least recently edited wishlists, with consistent tie-breaking by participant name.',
+      },
+      {
+        category: 'improved',
+        title: 'Active Filter Indicators, Match Counter & Quick Reset',
+        description:
+          'Displayed live matching participant counts, removable active filter chips, a one-click Clear Filters button, helpful empty-state guidance, and a responsive layout for desktop and mobile while keeping public pages and participant data untouched.',
+      },
+    ],
+  },
+  {
     id: '2026-12-11-organizer-notes-and-roster-improvements',
     dateLabel: 'December 11, 2026',
     monthGroup: 'December 2026',
