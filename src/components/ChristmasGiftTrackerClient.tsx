@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import Link, { useLinkStatus } from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Lock,
   Unlock,
@@ -35,6 +36,7 @@ import {
   getChristmasTrackingDataAction,
   saveChristmasTrackingRecordAction,
   getRecipientTrackingHistoryAction,
+  SavedChristmasTrackingSnapshot,
 } from '../app/actions/christmasTracker';
 import {
   CHRISTMAS_QUICK_ACTIONS,
@@ -187,7 +189,29 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
   const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [rowConflict, setRowConflict] = useState<
+    Record<string, { message: string; latestSaved: SavedChristmasTrackingSnapshot | null }>
+  >({});
   const [rowSavedFlash, setRowSavedFlash] = useState<Record<string, boolean>>({});
+  // Synchronous in-flight save guard per recipient to block same-tick double-taps
+  const inFlightSavesRef = useRef<Set<string>>(new Set());
+
+  // Unsaved-changes confirmation modal (Refresh, Lock, Back to Main Page, Export)
+  const [pendingUnsavedConfirm, setPendingUnsavedConfirm] = useState<{
+    kind: 'refresh' | 'lock' | 'navigate_home' | 'export';
+    exportFormat?: 'xlsx' | 'csv';
+  } | null>(null);
+
+  // In-place session-expiry reauthentication modal (preserves ALL unsaved drafts)
+  const [sessionExpiredModal, setSessionExpiredModal] = useState<{
+    open: boolean;
+    message: string;
+  }>({ open: false, message: '' });
+  const [reauthPassphrase, setReauthPassphrase] = useState<string>('');
+  const [reauthError, setReauthError] = useState<string | null>(null);
+  const [isReauthenticating, setIsReauthenticating] = useState<boolean>(false);
+
+  const router = useRouter();
 
   // Search, Filters & View Mode
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -277,6 +301,37 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     [drafts]
   );
 
+  // Truly dirty recipient rows (strictly excludes rows edited back to match saved DB state)
+  const dirtyRecords = useMemo(
+    () => records.filter((r) => isRowDirty(r)),
+    [records, isRowDirty]
+  );
+  const unsavedCount = dirtyRecords.length;
+
+  // Browser reload / tab close protection — active ONLY when unsaved edits exist
+  useEffect(() => {
+    if (!isAuthenticated || unsavedCount === 0) {
+      return;
+    }
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isAuthenticated, unsavedCount]);
+
+  // Open in-place reauthentication modal without discarding unsaved drafts or loaded records
+  const openSessionExpiredPrompt = (message: string) => {
+    setReauthPassphrase('');
+    setReauthError(null);
+    setSessionExpiredModal({ open: true, message });
+  };
+
   // Effective assignment list for live duplicate-picker & self-pick warnings
   const effectiveAssignments = useMemo(
     () =>
@@ -291,7 +346,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     [records, drafts]
   );
 
-  const loadData = useCallback(async () => {
+  const loadData = async () => {
     setIsLoadingData(true);
     setGlobalError(null);
     try {
@@ -302,12 +357,16 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         setMigrationPending(res.migrationPending);
         setDrafts({});
         setRowError({});
+        setRowConflict({});
       } else if (res.code === 'UNAUTHORIZED') {
-        setIsAuthenticated(false);
-        setRecords([]);
-        setRoster([]);
-        setDrafts({});
-        setAuthError('Your organizer session has expired. Please unlock again.');
+        if (records.length > 0 || Object.keys(drafts).length > 0) {
+          openSessionExpiredPrompt(
+            'Your organizer session has expired. Re-enter your passphrase to refresh—any unsaved edits remain preserved until you choose to refresh.'
+          );
+        } else {
+          setIsAuthenticated(false);
+          setAuthError('Your organizer session has expired. Please unlock again.');
+        }
       } else {
         setGlobalError(res.message);
       }
@@ -316,7 +375,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     } finally {
       setIsLoadingData(false);
     }
-  }, []);
+  };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -342,20 +401,105 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     }
   };
 
+  // Reauthenticate in place after session expiry while preserving ALL unsaved drafts
+  const handleReauthenticate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reauthPassphrase.trim()) {
+      setReauthError('Please enter the organizer passphrase.');
+      return;
+    }
+    setIsReauthenticating(true);
+    setReauthError(null);
+    try {
+      const res = await loginOrganizerAction(reauthPassphrase);
+      if (res.success) {
+        setSessionExpiredModal({ open: false, message: '' });
+        setReauthPassphrase('');
+        setReauthError(null);
+        setGlobalNotice(
+          unsavedCount > 0
+            ? `Organizer session restored. Your ${unsavedCount} unsaved edit${unsavedCount === 1 ? '' : 's'} remain in place—review and tap Save when ready.`
+            : 'Organizer session restored. You can continue managing the tracker.'
+        );
+      } else {
+        setReauthError(res.message);
+      }
+    } catch {
+      setReauthError('An unexpected authentication error occurred. Please try again.');
+    } finally {
+      setIsReauthenticating(false);
+    }
+  };
+
   const handleLock = async () => {
     try {
       await logoutOrganizerAction();
     } catch {
       // Ignore network errors on logout and clear local view state immediately
     }
+    setSessionExpiredModal({ open: false, message: '' });
+    setPendingUnsavedConfirm(null);
     setIsAuthenticated(false);
     setRecords([]);
     setRoster([]);
     setDrafts({});
+    setRowError({});
+    setRowConflict({});
     setHistoryCache({});
     setExpandedHistoryId(null);
     setPassphraseInput('');
+    setReauthPassphrase('');
     setAuthError(null);
+  };
+
+  const requestRefresh = () => {
+    if (unsavedCount > 0) {
+      setPendingUnsavedConfirm({ kind: 'refresh' });
+      return;
+    }
+    void loadData();
+  };
+
+  const requestLock = () => {
+    if (unsavedCount > 0) {
+      setPendingUnsavedConfirm({ kind: 'lock' });
+      return;
+    }
+    void handleLock();
+  };
+
+  const requestExport = (format: 'xlsx' | 'csv') => {
+    if (downloadingFormat || records.length === 0) return;
+    if (unsavedCount > 0) {
+      setPendingUnsavedConfirm({ kind: 'export', exportFormat: format });
+      return;
+    }
+    void handleExport(format);
+  };
+
+  const handleConfirmUnsavedAction = async () => {
+    if (!pendingUnsavedConfirm) return;
+    const action = pendingUnsavedConfirm;
+    setPendingUnsavedConfirm(null);
+
+    if (action.kind === 'refresh') {
+      await loadData();
+      return;
+    }
+    if (action.kind === 'lock') {
+      await handleLock();
+      return;
+    }
+    if (action.kind === 'navigate_home') {
+      setDrafts({});
+      setRowConflict({});
+      setIsReturningHome(true);
+      router.push('/');
+      return;
+    }
+    if (action.kind === 'export' && action.exportFormat) {
+      await handleExport(action.exportFormat);
+    }
   };
 
   const updateDraftField = <K extends keyof RowDraft>(
@@ -379,6 +523,66 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
       return copy;
     });
     setRowError((prev) => ({ ...prev, [recipientId]: '' }));
+    setRowConflict((prev) => {
+      if (!prev[recipientId]) return prev;
+      const copy = { ...prev };
+      delete copy[recipientId];
+      return copy;
+    });
+  };
+
+  // Load latest authoritative state for a single conflicted recipient without touching other unsaved drafts
+  const applyLatestConflictRecord = async (recipientId: string) => {
+    const conflict = rowConflict[recipientId];
+    if (!conflict) return;
+
+    if (conflict.latestSaved) {
+      const latest = conflict.latestSaved;
+      setRecords((prev) =>
+        prev.map((item) =>
+          item.recipientId === recipientId
+            ? {
+                ...item,
+                pickerId: latest.pickerId,
+                fulfillmentStatus: latest.fulfillmentStatus,
+                organizerOutcome: latest.organizerOutcome,
+                notes: latest.notes,
+                createdAt: latest.createdAt,
+                updatedAt: latest.updatedAt,
+              }
+            : item
+        )
+      );
+      discardDraft(recipientId);
+      setGlobalNotice('Loaded the latest saved record for this recipient. You can review and edit again.');
+      return;
+    }
+
+    // Fallback: refresh full dataset for that single recipient without clearing other recipients' drafts
+    try {
+      const res = await getChristmasTrackingDataAction();
+      if (res.success) {
+        const refreshed = res.records.find((r) => r.recipientId === recipientId);
+        if (refreshed) {
+          setRecords((prev) =>
+            prev.map((item) => (item.recipientId === recipientId ? refreshed : item))
+          );
+        }
+        discardDraft(recipientId);
+        setGlobalNotice('Loaded the latest saved record for this recipient. You can review and edit again.');
+      } else if (res.code === 'UNAUTHORIZED') {
+        openSessionExpiredPrompt(
+          'Your organizer session has expired. Re-enter your passphrase to load the latest record—all unsaved edits remain preserved.'
+        );
+      } else {
+        setRowError((prev) => ({ ...prev, [recipientId]: res.message }));
+      }
+    } catch {
+      setRowError((prev) => ({
+        ...prev,
+        [recipientId]: 'Could not reload latest record. Please check your connection and try again.',
+      }));
+    }
   };
 
   const executeSave = async (
@@ -386,6 +590,11 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
     draftToSave: RowDraft,
     actionSource = 'manual'
   ) => {
+    // Synchronous in-flight re-entry guard per recipient (other recipients remain independently saveable)
+    if (inFlightSavesRef.current.has(record.recipientId)) {
+      return;
+    }
+
     const notesCheck = validateTrackerNotes(draftToSave.notes);
     if (!notesCheck.isValid) {
       setRowError((prev) => ({
@@ -395,6 +604,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
       return;
     }
 
+    inFlightSavesRef.current.add(record.recipientId);
     setSavingIds((prev) => ({ ...prev, [record.recipientId]: true }));
     setRowError((prev) => ({ ...prev, [record.recipientId]: '' }));
     setGlobalNotice(null);
@@ -407,25 +617,39 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         organizerOutcome: draftToSave.organizerOutcome,
         notes: draftToSave.notes,
         actionSource,
+        expectedUpdatedAt: record.updatedAt,
       });
 
       if (!res.success) {
         if (res.code === 'UNAUTHORIZED') {
-          setIsAuthenticated(false);
-          setRecords([]);
-          setRoster([]);
-          setDrafts({});
-          setAuthError('Your organizer session expired. Please unlock again to save changes.');
+          // Preserve ALL unsaved drafts (including this quick action or manual edit!)
+          setDrafts((prev) => ({ ...prev, [record.recipientId]: draftToSave }));
+          openSessionExpiredPrompt(
+            'Your organizer session expired while saving. Re-enter your passphrase to continue—all unsaved edits have been preserved.'
+          );
+          return;
+        }
+        if (res.code === 'CONFLICT') {
+          // Preserve current organizer's draft and surface competing state clearly without overwriting
+          setDrafts((prev) => ({ ...prev, [record.recipientId]: draftToSave }));
+          setRowConflict((prev) => ({
+            ...prev,
+            [record.recipientId]: {
+              message: res.message,
+              latestSaved: res.latestSaved ?? null,
+            },
+          }));
           return;
         }
         if (res.code === 'MIGRATION_PENDING') {
           setMigrationPending(true);
         }
+        setDrafts((prev) => ({ ...prev, [record.recipientId]: draftToSave }));
         setRowError((prev) => ({ ...prev, [record.recipientId]: res.message }));
         return;
       }
 
-      // Apply authoritative saved record into state and clear draft
+      // Apply authoritative saved record into state and clear ONLY this recipient's draft & conflict
       setRecords((prev) =>
         prev.map((item) =>
           item.recipientId === record.recipientId
@@ -446,6 +670,12 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         delete copy[record.recipientId];
         return copy;
       });
+      setRowConflict((prev) => {
+        if (!prev[record.recipientId]) return prev;
+        const copy = { ...prev };
+        delete copy[record.recipientId];
+        return copy;
+      });
       setRowSavedFlash((prev) => ({ ...prev, [record.recipientId]: true }));
       setTimeout(() => {
         setRowSavedFlash((prev) => ({ ...prev, [record.recipientId]: false }));
@@ -459,11 +689,13 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
         }
       }
     } catch {
+      setDrafts((prev) => ({ ...prev, [record.recipientId]: draftToSave }));
       setRowError((prev) => ({
         ...prev,
         [record.recipientId]: 'Failed to save due to a network or server error. Your edits remain in place.',
       }));
     } finally {
+      inFlightSavesRef.current.delete(record.recipientId);
       setSavingIds((prev) => ({ ...prev, [record.recipientId]: false }));
     }
   };
@@ -520,8 +752,10 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
       if (res.success) {
         setHistoryCache((prev) => ({ ...prev, [recipientId]: res.entries }));
       } else if (res.code === 'UNAUTHORIZED') {
-        setIsAuthenticated(false);
-        setAuthError('Session expired. Please unlock again.');
+        setExpandedHistoryId(null);
+        openSessionExpiredPrompt(
+          'Your organizer session expired. Re-enter your passphrase to view tracking history—all unsaved edits remain preserved.'
+        );
       } else {
         setHistoryError((prev) => ({ ...prev, [recipientId]: res.message }));
       }
@@ -543,10 +777,9 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
       });
       if (!res.ok) {
         if (res.status === 401) {
-          setIsAuthenticated(false);
-          setRecords([]);
-          setRoster([]);
-          setAuthError('Your organizer session expired. Please unlock again to export.');
+          openSessionExpiredPrompt(
+            'Your organizer session expired. Re-enter your passphrase to export—all unsaved edits remain preserved.'
+          );
           return;
         }
         const data = await res.json().catch(() => null);
@@ -694,6 +927,11 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
                   return;
                 }
+                if (unsavedCount > 0) {
+                  e.preventDefault();
+                  setPendingUnsavedConfirm({ kind: 'navigate_home' });
+                  return;
+                }
                 if (isReturningHome) {
                   e.preventDefault();
                   return;
@@ -813,6 +1051,11 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
                   return;
                 }
+                if (unsavedCount > 0) {
+                  e.preventDefault();
+                  setPendingUnsavedConfirm({ kind: 'navigate_home' });
+                  return;
+                }
                 if (isReturningHome) {
                   e.preventDefault();
                   return;
@@ -844,7 +1087,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => void handleExport('xlsx')}
+              onClick={() => requestExport('xlsx')}
               disabled={downloadingFormat !== null || records.length === 0}
               className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
@@ -858,7 +1101,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
             <button
               type="button"
-              onClick={() => void handleExport('csv')}
+              onClick={() => requestExport('csv')}
               disabled={downloadingFormat !== null || records.length === 0}
               className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:bg-stone-800/50 text-stone-100 text-xs font-bold border border-stone-700 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
             >
@@ -872,7 +1115,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
             <button
               type="button"
-              onClick={() => void loadData()}
+              onClick={requestRefresh}
               disabled={isLoadingData}
               aria-label="Refresh tracking data"
               className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold border border-stone-700 transition-colors cursor-pointer whitespace-nowrap"
@@ -883,7 +1126,7 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
             <button
               type="button"
-              onClick={() => void handleLock()}
+              onClick={requestLock}
               className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-stone-800 hover:bg-rose-950 text-stone-200 hover:text-rose-200 text-xs font-bold border border-stone-700 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -894,6 +1137,34 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
       </header>
 
       <main className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 sm:pt-6 space-y-4 sm:space-y-5">
+        {/* Unsaved Changes Indicator Banner (shown ONLY when 1+ rows have unsaved edits) */}
+        {unsavedCount > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-amber-50 border-2 border-amber-400 rounded-2xl px-3.5 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-xs"
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0">
+                <strong className="font-extrabold">
+                  {unsavedCount} unsaved {unsavedCount === 1 ? 'change' : 'changes'}:
+                </strong>{' '}
+                <span className="text-amber-900">
+                  {dirtyRecords
+                    .slice(0, 4)
+                    .map((r) => r.recipientName)
+                    .join(', ')}
+                  {dirtyRecords.length > 4 ? ` + ${dirtyRecords.length - 4} more` : ''}
+                </span>
+              </div>
+            </div>
+            <span className="text-[11px] font-semibold text-amber-800">
+              Tap <strong>Save</strong> on each highlighted recipient to persist to Supabase
+            </span>
+          </div>
+        )}
+
         {/* Migration Pending Diagnostic Banner */}
         {migrationPending && (
           <div
@@ -1551,6 +1822,51 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                       </div>
                     )}
 
+                    {/* Optimistic Concurrency Conflict Banner */}
+                    {rowConflict[record.recipientId] && (
+                      <div
+                        role="alert"
+                        className="bg-amber-50 border-2 border-amber-400 text-amber-950 text-xs p-3 rounded-xl space-y-2"
+                      >
+                        <div className="flex items-start gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                          <div className="space-y-1 min-w-0">
+                            <strong className="block font-bold">Concurrent Update Detected</strong>
+                            <p className="leading-snug">{rowConflict[record.recipientId].message}</p>
+                            {rowConflict[record.recipientId].latestSaved && (
+                              <p className="text-[11px] text-amber-900 bg-white/80 rounded-lg px-2 py-1 border border-amber-200 break-words">
+                                Latest saved:{' '}
+                                <strong>
+                                  {rowConflict[record.recipientId].latestSaved!.pickerId
+                                    ? rosterById.get(
+                                        rowConflict[record.recipientId].latestSaved!.pickerId!
+                                      )?.name ||
+                                      rowConflict[record.recipientId].latestSaved!.pickerId
+                                    : 'Unassigned'}
+                                </strong>{' '}
+                                •{' '}
+                                {getFulfillmentStatusLabel(
+                                  rowConflict[record.recipientId].latestSaved!.fulfillmentStatus
+                                )}{' '}
+                                •{' '}
+                                {getOrganizerOutcomeLabel(
+                                  rowConflict[record.recipientId].latestSaved!.organizerOutcome
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void applyLatestConflictRecord(record.recipientId)}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Load Latest Record</span>
+                        </button>
+                      </div>
+                    )}
+
                     {/* Card Footer: Timestamp, History & Save/Discard */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
                       <div className="flex items-center gap-2 text-[11px] text-stone-500">
@@ -1899,6 +2215,45 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
                                   {displayError}
                                 </p>
                               )}
+                              {rowConflict[record.recipientId] && (
+                                <div
+                                  role="alert"
+                                  className="mt-1.5 bg-amber-50 border border-amber-400 rounded-lg p-2 space-y-1.5 text-[10px] text-amber-950"
+                                >
+                                  <p className="font-semibold leading-tight break-words">
+                                    ⚠ {rowConflict[record.recipientId].message}
+                                  </p>
+                                  {rowConflict[record.recipientId].latestSaved && (
+                                    <p className="text-amber-900 bg-white/80 rounded px-1.5 py-1 border border-amber-200 leading-tight break-words">
+                                      Latest:{' '}
+                                      <strong>
+                                        {rowConflict[record.recipientId].latestSaved!.pickerId
+                                          ? rosterById.get(
+                                              rowConflict[record.recipientId].latestSaved!.pickerId!
+                                            )?.name ||
+                                            rowConflict[record.recipientId].latestSaved!.pickerId
+                                          : 'Unassigned'}
+                                      </strong>{' '}
+                                      •{' '}
+                                      {getFulfillmentStatusLabel(
+                                        rowConflict[record.recipientId].latestSaved!.fulfillmentStatus
+                                      )}{' '}
+                                      •{' '}
+                                      {getOrganizerOutcomeLabel(
+                                        rowConflict[record.recipientId].latestSaved!.organizerOutcome
+                                      )}
+                                    </p>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void applyLatestConflictRecord(record.recipientId)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    <RefreshCw className="w-3 h-3 shrink-0" />
+                                    <span>Load Latest Record</span>
+                                  </button>
+                                </div>
+                              )}
                             </td>
 
                             {/* 8. Save / Quick Actions / Last Updated */}
@@ -2052,6 +2407,203 @@ export const ChristmasGiftTrackerClient: React.FC<ChristmasGiftTrackerClientProp
 
         <BackToTopButton variant="section" />
       </main>
+
+      {/* Unsaved Changes Confirmation Dialog (Refresh, Lock, Leave, Export) */}
+      {pendingUnsavedConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsaved-confirm-title"
+          className="fixed inset-0 z-60 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-stone-200 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                <h2 id="unsaved-confirm-title">
+                  {pendingUnsavedConfirm.kind === 'export'
+                    ? 'Unsaved Changes Not Included in Export'
+                    : 'You Have Unsaved Changes'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingUnsavedConfirm(null)}
+                aria-label="Cancel action"
+                className="p-1 rounded-lg hover:bg-stone-100 text-stone-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs text-stone-700 space-y-2.5 leading-relaxed">
+              {pendingUnsavedConfirm.kind === 'export' ? (
+                <p>
+                  You currently have <strong>{unsavedCount}</strong> recipient{' '}
+                  {unsavedCount === 1 ? 'record' : 'records'} with unsaved edits.{' '}
+                  <strong>
+                    {(pendingUnsavedConfirm.exportFormat || 'xlsx').toUpperCase()} exports include saved database records only
+                  </strong>
+                  —unsaved edits will not appear in the downloaded file.
+                </p>
+              ) : pendingUnsavedConfirm.kind === 'refresh' ? (
+                <p>
+                  You have <strong>{unsavedCount}</strong> recipient{' '}
+                  {unsavedCount === 1 ? 'record' : 'records'} with unsaved edits. Refreshing now will reload from Supabase and <strong>discard all unsaved changes</strong>.
+                </p>
+              ) : pendingUnsavedConfirm.kind === 'lock' ? (
+                <p>
+                  You have <strong>{unsavedCount}</strong> recipient{' '}
+                  {unsavedCount === 1 ? 'record' : 'records'} with unsaved edits. Locking the tracker will end your session and <strong>discard all unsaved changes</strong>.
+                </p>
+              ) : (
+                <p>
+                  You have <strong>{unsavedCount}</strong> recipient{' '}
+                  {unsavedCount === 1 ? 'record' : 'records'} with unsaved edits. Leaving this page will <strong>discard all unsaved changes</strong>.
+                </p>
+              )}
+
+              {dirtyRecords.length > 0 && (
+                <div className="bg-[#FAF7F2] rounded-xl border border-[#e5ded3] p-2.5 text-[11px] text-stone-700">
+                  <span className="font-bold text-stone-500 uppercase tracking-wider text-[10px] block mb-0.5">
+                    Unsaved Recipients
+                  </span>
+                  <span>
+                    {dirtyRecords
+                      .slice(0, 6)
+                      .map((r) => r.recipientName)
+                      .join(', ')}
+                    {dirtyRecords.length > 6 ? ` + ${dirtyRecords.length - 6} more` : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingUnsavedConfirm(null)}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-stone-300 text-stone-700 text-xs font-bold hover:bg-stone-50 cursor-pointer"
+              >
+                {pendingUnsavedConfirm.kind === 'export'
+                  ? 'Cancel & Save First'
+                  : 'Cancel & Keep Editing'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmUnsavedAction()}
+                className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer ${
+                  pendingUnsavedConfirm.kind === 'export'
+                    ? 'bg-[#0f4c3a] hover:bg-[#0a3528]'
+                    : 'bg-rose-700 hover:bg-rose-800'
+                }`}
+              >
+                {pendingUnsavedConfirm.kind === 'export'
+                  ? 'Export Saved Records Only'
+                  : pendingUnsavedConfirm.kind === 'refresh'
+                  ? 'Discard & Refresh'
+                  : pendingUnsavedConfirm.kind === 'lock'
+                  ? 'Discard & Lock'
+                  : 'Discard & Go to Main Page'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Session Expired In-Place Reauthentication Modal (Preserves ALL Unsaved Drafts) */}
+      {sessionExpiredModal.open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="session-expired-reauth-title"
+          className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-stone-900 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-700 space-y-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-300 text-[11px] font-bold px-2.5 py-1 rounded-full border border-amber-500/30">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>Session Expired — Drafts Preserved</span>
+              </div>
+              <h2 id="session-expired-reauth-title" className="text-xl font-black tracking-tight text-white">
+                Re-enter Organizer Passphrase
+              </h2>
+              <p className="text-stone-300 text-xs leading-relaxed">
+                {sessionExpiredModal.message}
+              </p>
+            </div>
+
+            {unsavedCount > 0 && (
+              <div className="bg-amber-950/60 border border-amber-700/70 rounded-xl p-3 text-xs text-amber-100">
+                <strong>{unsavedCount}</strong> unsaved recipient{' '}
+                {unsavedCount === 1 ? 'edit is' : 'edits are'} safely preserved in this tab. After unlocking, review and tap <strong>Save</strong> manually to commit.
+              </div>
+            )}
+
+            <form onSubmit={handleReauthenticate} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="reauth-organizer-passphrase"
+                  className="block text-xs font-bold uppercase tracking-wider text-stone-300"
+                >
+                  Organizer Passphrase
+                </label>
+                <div className="relative">
+                  <Key className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="reauth-organizer-passphrase"
+                    type="password"
+                    value={reauthPassphrase}
+                    onChange={(e) => setReauthPassphrase(e.target.value)}
+                    placeholder="Enter organizer passphrase..."
+                    disabled={isReauthenticating}
+                    autoComplete="current-password"
+                    className="w-full pl-9 pr-4 py-3 bg-stone-800 border border-stone-700 rounded-xl text-white text-sm placeholder-stone-500 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
+
+              {reauthError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 bg-rose-950/70 border border-rose-800 text-rose-200 text-xs p-3 rounded-xl"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{reauthError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="submit"
+                  disabled={isReauthenticating}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-800 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {isReauthenticating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                      <span>Verifying Passphrase...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-4 h-4 text-amber-400" />
+                      <span>Restore Session &amp; Keep Drafts</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isReauthenticating}
+                  onClick={requestLock}
+                  className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-stone-800 hover:bg-rose-950 text-stone-300 hover:text-rose-200 text-xs font-semibold border border-stone-700 transition-colors cursor-pointer"
+                >
+                  Lock Tracker Instead
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Quick Action Overwrite Confirmation Dialog */}
       {pendingQuickConfirm && (

@@ -275,6 +275,19 @@ export async function loadChristmasTrackingSnapshot(): Promise<
 const PHP_CURRENCY_FORMAT = '₱#,##0.00';
 
 /**
+ * Neutralizes spreadsheet formula injection in text cells exported to Excel
+ * by prefixing strings beginning with =, +, -, @, tab, or carriage return with a
+ * single apostrophe so Excel renders them strictly as literal text.
+ */
+export function sanitizeExcelStringCell(value: string | null | undefined): string {
+  if (!value) return '';
+  if (/^[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+/**
  * Generates an organizer-only Excel (.xlsx) backup of the Christmas Day Gift Tracker.
  */
 export async function generateChristmasTrackerExcel(
@@ -342,19 +355,19 @@ export async function generateChristmasTrackerExcel(
     const pickerName = r.pickerId ? rosterById.get(r.pickerId)?.name ?? r.pickerId : 'Unassigned';
     const row = ws.addRow({
       no: idx + 1,
-      recipient: r.recipientName,
-      group: r.familyGroupName,
-      gift: r.hasWishlist ? r.giftName ?? '—' : 'Not Submitted',
-      specs: r.hasWishlist ? r.specifications ?? '—' : '—',
+      recipient: sanitizeExcelStringCell(r.recipientName),
+      group: sanitizeExcelStringCell(r.familyGroupName),
+      gift: sanitizeExcelStringCell(r.hasWishlist ? r.giftName ?? '—' : 'Not Submitted'),
+      specs: sanitizeExcelStringCell(r.hasWishlist ? r.specifications ?? '—' : '—'),
       unitPrice: r.unitPrice,
       qty: r.quantity,
       totalCost: r.totalCost,
       budget: r.budget,
       excess: r.excess,
-      picker: pickerName,
+      picker: sanitizeExcelStringCell(pickerName),
       fulfillment: getFulfillmentStatusLabel(r.fulfillmentStatus),
       outcome: getOrganizerOutcomeLabel(r.organizerOutcome),
-      notes: r.notes || '',
+      notes: sanitizeExcelStringCell(r.notes || ''),
       updatedAt: r.updatedAt ? formatPhilippineTimestamp(r.updatedAt) : 'Not yet updated',
     });
 

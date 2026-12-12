@@ -1,7 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getOrganizerAuthSession } from '../../lib/auth/organizer';
+import {
+  getOrganizerAuthSession,
+  renewOrganizerSessionIfNeeded,
+} from '../../lib/auth/organizer';
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import {
   ChristmasTrackingRecord,
@@ -36,26 +39,41 @@ export interface SaveChristmasTrackingInput {
   organizerOutcome: OrganizerOutcomeValue;
   notes?: string | null;
   actionSource?: string;
+  /**
+   * Optimistic Concurrency Control version token:
+   * - `null` when creating the first-time tracking record for this recipient
+   * - Exact previously loaded `updated_at` timestamp when updating an existing record
+   */
+  expectedUpdatedAt: string | null;
+}
+
+export interface SavedChristmasTrackingSnapshot {
+  recipientId: string;
+  pickerId: string | null;
+  fulfillmentStatus: FulfillmentStatusValue;
+  organizerOutcome: OrganizerOutcomeValue;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type SaveChristmasTrackingResult =
   | {
       success: true;
-      saved: {
-        recipientId: string;
-        pickerId: string | null;
-        fulfillmentStatus: FulfillmentStatusValue;
-        organizerOutcome: OrganizerOutcomeValue;
-        notes: string;
-        createdAt: string;
-        updatedAt: string;
-      };
+      saved: SavedChristmasTrackingSnapshot;
       message: string;
     }
   | {
       success: false;
-      code: 'UNAUTHORIZED' | 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'MIGRATION_PENDING' | 'DATABASE_ERROR';
+      code:
+        | 'UNAUTHORIZED'
+        | 'VALIDATION_ERROR'
+        | 'UNCONFIGURED'
+        | 'MIGRATION_PENDING'
+        | 'CONFLICT'
+        | 'DATABASE_ERROR';
       message: string;
+      latestSaved?: SavedChristmasTrackingSnapshot | null;
     };
 
 export type GetRecipientHistoryResult =
@@ -82,6 +100,8 @@ export async function getChristmasTrackingDataAction(): Promise<GetChristmasTrac
       message: 'Unauthorized. An active organizer session is required to access the Christmas Day Gift Tracker.',
     };
   }
+
+  await renewOrganizerSessionIfNeeded(auth.payload);
 
   const snapshot = await loadChristmasTrackingSnapshot();
   if (!snapshot.success) {
@@ -122,7 +142,9 @@ export async function saveChristmasTrackingRecordAction(
     };
   }
 
-  // 2. Validate input shape & allowed enum values
+  await renewOrganizerSessionIfNeeded(auth.payload);
+
+  // 2. Validate input shape, version token & allowed enum values
   const recipientId = typeof input?.recipientId === 'string' ? input.recipientId.trim() : '';
   if (!recipientId) {
     return {
@@ -131,6 +153,19 @@ export async function saveChristmasTrackingRecordAction(
       message: 'Recipient identifier is required.',
     };
   }
+
+  const hasValidExpectedVersion =
+    input?.expectedUpdatedAt === null ||
+    (typeof input?.expectedUpdatedAt === 'string' && input.expectedUpdatedAt.trim().length > 0);
+  if (!hasValidExpectedVersion) {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Version token is required to prevent overwriting concurrent edits. Please refresh and try again.',
+    };
+  }
+  const expectedUpdatedAt =
+    input.expectedUpdatedAt === null ? null : input.expectedUpdatedAt.trim();
 
   const rawPickerId =
     input?.pickerId === null || input?.pickerId === undefined || input?.pickerId === ''
@@ -229,75 +264,170 @@ export async function saveChristmasTrackingRecordAction(
       };
     }
 
-    // 5. Fetch existing tracking record for audit history diff
-    interface PreviousTrackingRow {
+    // 5. Atomic database-level Optimistic Concurrency Control (OCC)
+    // - First-time record (expectedUpdatedAt === null): atomic INSERT protected by UNIQUE(recipient_id)
+    // - Existing record (expectedUpdatedAt !== null): atomic conditional UPDATE WHERE recipient_id AND updated_at match
+    interface TrackingRowDb {
+      recipient_id: string;
       picker_id: string | null;
       fulfillment_status: string;
       organizer_outcome: string;
       notes: string | null;
+      created_at: string | null;
+      updated_at: string | null;
     }
 
-    const { data: existingRow, error: existingErr } = await client
-      .from('christmas_gift_tracking')
-      .select('picker_id, fulfillment_status, organizer_outcome, notes')
-      .eq('recipient_id', recipientId)
-      .maybeSingle();
+    const toSnapshot = (row: TrackingRowDb, fallbackNow: string): SavedChristmasTrackingSnapshot => ({
+      recipientId: row.recipient_id,
+      pickerId: row.picker_id ?? null,
+      fulfillmentStatus: isValidFulfillmentStatus(row.fulfillment_status)
+        ? row.fulfillment_status
+        : 'not_started',
+      organizerOutcome: isValidOrganizerOutcome(row.organizer_outcome)
+        ? row.organizer_outcome
+        : 'pending',
+      notes: row.notes ?? '',
+      createdAt: row.created_at || fallbackNow,
+      updatedAt: row.updated_at || fallbackNow,
+    });
 
-    if (existingErr) {
-      if (existingErr.code === '42P01' || existingErr.message?.includes('christmas_gift_tracking')) {
-        return {
-          success: false,
-          code: 'MIGRATION_PENDING',
-          message:
-            'The christmas_gift_tracking database migration has not been applied yet. Please apply migration 20261202000001_create_christmas_gift_tracking.sql in Supabase first.',
-        };
-      }
-      console.error('[Christmas Tracker] Failed to read existing tracking record:', existingErr.message);
-      return {
-        success: false,
-        code: 'DATABASE_ERROR',
-        message: 'Could not read current tracking record. Please try again.',
-      };
-    }
+    const loadLatestSnapshot = async (fallbackNow: string): Promise<SavedChristmasTrackingSnapshot | null> => {
+      const { data: latestRow } = await client
+        .from('christmas_gift_tracking')
+        .select('recipient_id, picker_id, fulfillment_status, organizer_outcome, notes, created_at, updated_at')
+        .eq('recipient_id', recipientId)
+        .maybeSingle();
+      return latestRow ? toSnapshot(latestRow as TrackingRowDb, fallbackNow) : null;
+    };
 
-    const prev = existingRow as PreviousTrackingRow | null;
     const now = new Date().toISOString();
+    let prev: TrackingRowDb | null = null;
+    let savedRow: TrackingRowDb | null = null;
 
-    // 6. Persist tracking record atomically via upsert on unique recipient_id
-    const { data: savedRow, error: upsertErr } = await client
-      .from('christmas_gift_tracking')
-      .upsert(
-        {
+    if (expectedUpdatedAt === null) {
+      // Case A: First-time tracking record creation — atomic INSERT guarded by UNIQUE(recipient_id)
+      const { data: insertedRow, error: insertErr } = await client
+        .from('christmas_gift_tracking')
+        .insert({
           recipient_id: recipientId,
           picker_id: rawPickerId,
           fulfillment_status: input.fulfillmentStatus,
           organizer_outcome: input.organizerOutcome,
           notes: notesCheck.normalized,
           updated_at: now,
-        },
-        { onConflict: 'recipient_id' }
-      )
-      .select('recipient_id, picker_id, fulfillment_status, organizer_outcome, notes, created_at, updated_at')
-      .single();
+        })
+        .select('recipient_id, picker_id, fulfillment_status, organizer_outcome, notes, created_at, updated_at')
+        .single();
 
-    if (upsertErr || !savedRow) {
-      if (upsertErr?.code === '42P01') {
+      if (insertErr) {
+        if (insertErr.code === '42P01' || insertErr.message?.includes('christmas_gift_tracking')) {
+          return {
+            success: false,
+            code: 'MIGRATION_PENDING',
+            message:
+              'The christmas_gift_tracking database migration has not been applied yet. Please apply migration 20261202000001_create_christmas_gift_tracking.sql in Supabase first.',
+          };
+        }
+        if (insertErr.code === '23505') {
+          const latestSaved = await loadLatestSnapshot(now);
+          return {
+            success: false,
+            code: 'CONFLICT',
+            message:
+              'Another organizer already saved a tracking record for this recipient. Load the latest record to review their changes before saving again.',
+            latestSaved,
+          };
+        }
+        console.error('[Christmas Tracker] Atomic insert failed:', insertErr.message);
         return {
           success: false,
-          code: 'MIGRATION_PENDING',
-          message:
-            'The christmas_gift_tracking database migration has not been applied yet. Please apply migration 20261202000001_create_christmas_gift_tracking.sql in Supabase first.',
+          code: 'DATABASE_ERROR',
+          message: 'Failed to save Christmas Day tracking record. Please try again.',
         };
       }
-      console.error('[Christmas Tracker] Upsert failed:', upsertErr?.message);
+
+      savedRow = insertedRow as TrackingRowDb;
+    } else {
+      // Case B: Update existing tracking record — read previous snapshot for history diff,
+      // then execute atomic conditional UPDATE matching recipient_id AND expectedUpdatedAt.
+      const { data: existingRow, error: existingErr } = await client
+        .from('christmas_gift_tracking')
+        .select('recipient_id, picker_id, fulfillment_status, organizer_outcome, notes, created_at, updated_at')
+        .eq('recipient_id', recipientId)
+        .maybeSingle();
+
+      if (existingErr) {
+        if (existingErr.code === '42P01' || existingErr.message?.includes('christmas_gift_tracking')) {
+          return {
+            success: false,
+            code: 'MIGRATION_PENDING',
+            message:
+              'The christmas_gift_tracking database migration has not been applied yet. Please apply migration 20261202000001_create_christmas_gift_tracking.sql in Supabase first.',
+          };
+        }
+        console.error('[Christmas Tracker] Failed to read existing tracking record:', existingErr.message);
+        return {
+          success: false,
+          code: 'DATABASE_ERROR',
+          message: 'Could not read current tracking record. Please try again.',
+        };
+      }
+
+      prev = existingRow as TrackingRowDb | null;
+
+      const { data: updatedRows, error: updateErr } = await client
+        .from('christmas_gift_tracking')
+        .update({
+          picker_id: rawPickerId,
+          fulfillment_status: input.fulfillmentStatus,
+          organizer_outcome: input.organizerOutcome,
+          notes: notesCheck.normalized,
+          updated_at: now,
+        })
+        .eq('recipient_id', recipientId)
+        .eq('updated_at', expectedUpdatedAt)
+        .select('recipient_id, picker_id, fulfillment_status, organizer_outcome, notes, created_at, updated_at');
+
+      if (updateErr) {
+        if (updateErr.code === '42P01' || updateErr.message?.includes('christmas_gift_tracking')) {
+          return {
+            success: false,
+            code: 'MIGRATION_PENDING',
+            message:
+              'The christmas_gift_tracking database migration has not been applied yet. Please apply migration 20261202000001_create_christmas_gift_tracking.sql in Supabase first.',
+          };
+        }
+        console.error('[Christmas Tracker] Atomic conditional update failed:', updateErr.message);
+        return {
+          success: false,
+          code: 'DATABASE_ERROR',
+          message: 'Failed to save Christmas Day tracking record. Please try again.',
+        };
+      }
+
+      if (!updatedRows || updatedRows.length === 0) {
+        const latestSaved = await loadLatestSnapshot(now);
+        return {
+          success: false,
+          code: 'CONFLICT',
+          message:
+            'Another organizer updated this recipient since you loaded it. Load the latest record to review their changes before saving again.',
+          latestSaved,
+        };
+      }
+
+      savedRow = updatedRows[0] as TrackingRowDb;
+    }
+
+    if (!savedRow) {
       return {
         success: false,
         code: 'DATABASE_ERROR',
-        message: 'Failed to save Christmas Day tracking record. Please try again.',
+        message: 'Failed to confirm saved Christmas Day tracking record. Please try again.',
       };
     }
 
-    // 7. Write organizer audit history entry (non-blocking if history insert fails)
+    // 6. Write immutable append-only organizer audit history entry (non-blocking if history insert fails)
     try {
       const { error: historyErr } = await client
         .from('christmas_gift_tracking_history')
@@ -326,19 +456,7 @@ export async function saveChristmasTrackingRecordAction(
 
     return {
       success: true,
-      saved: {
-        recipientId: savedRow.recipient_id,
-        pickerId: savedRow.picker_id ?? null,
-        fulfillmentStatus: isValidFulfillmentStatus(savedRow.fulfillment_status)
-          ? savedRow.fulfillment_status
-          : input.fulfillmentStatus,
-        organizerOutcome: isValidOrganizerOutcome(savedRow.organizer_outcome)
-          ? savedRow.organizer_outcome
-          : input.organizerOutcome,
-        notes: savedRow.notes ?? '',
-        createdAt: savedRow.created_at || now,
-        updatedAt: savedRow.updated_at || now,
-      },
+      saved: toSnapshot(savedRow, now),
       message: 'Tracking record saved.',
     };
   } catch (err: unknown) {
@@ -367,6 +485,8 @@ export async function getRecipientTrackingHistoryAction(
       message: 'Unauthorized. An active organizer session is required.',
     };
   }
+
+  await renewOrganizerSessionIfNeeded(auth.payload);
 
   const cleanRecipientId = typeof recipientId === 'string' ? recipientId.trim() : '';
   if (!cleanRecipientId) {

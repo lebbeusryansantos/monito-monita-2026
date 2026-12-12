@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getOrganizerAuthSession } from '../../../../../lib/auth/organizer';
+import {
+  getOrganizerAuthSession,
+  renewOrganizerSessionIfNeeded,
+} from '../../../../../lib/auth/organizer';
 import { buildChristmasTrackerCsv } from '../../../../../lib/tracking/christmasTracker';
 import {
   generateChristmasTrackerExcel,
@@ -26,6 +29,8 @@ export async function GET(request: NextRequest) {
       }
     );
   }
+
+  await renewOrganizerSessionIfNeeded(auth.payload);
 
   // 2. Validate requested export format
   const rawFormat = (request.nextUrl.searchParams.get('format') || 'xlsx').toLowerCase().trim();

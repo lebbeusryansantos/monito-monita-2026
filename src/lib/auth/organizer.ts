@@ -3,12 +3,16 @@ import crypto from 'crypto';
 import { cookies } from 'next/headers';
 
 export const ORGANIZER_COOKIE_NAME = 'mm_organizer_session';
-const SESSION_DURATION_SECONDS = 4 * 60 * 60; // 4 hours
+export const SESSION_IDLE_WINDOW_SECONDS = 4 * 60 * 60; // 4-hour sliding activity window
+export const SESSION_ABSOLUTE_MAX_SECONDS = 12 * 60 * 60; // 12-hour hard absolute ceiling from login
+export const SESSION_RENEW_THRESHOLD_SECONDS = 2 * 60 * 60; // Renew when <= 2h left in sliding window
 
 export interface OrganizerSessionPayload {
   role: 'organizer';
   iat: number;
   exp: number;
+  /** Hard absolute session expiration ceiling (cannot be extended by sliding renewals) */
+  maxExp?: number;
   nonce: string;
 }
 
@@ -137,19 +141,33 @@ export function verifyOrganizerPassphrase(submittedPassphrase: string): VerifyPa
 /**
  * Creates a cryptographically signed session token:
  * Format: v1.<payloadBase64Url>.<signatureBase64Url>
+ * Supports optional preserved `iat`/`maxExp` for bounded sliding renewal.
  */
-export function createOrganizerSessionToken(): string | null {
+export function createOrganizerSessionToken(options?: {
+  iat?: number;
+  maxExp?: number;
+  nowSeconds?: number;
+}): string | null {
   const secret = getSigningSecret();
   if (!secret) {
     console.warn('[Organizer Auth] ORGANIZER_SESSION_SECRET is not configured on the server. Cannot issue session.');
     return null;
   }
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const originalIat = options?.iat ?? now;
+  const absoluteMaxExp = options?.maxExp ?? originalIat + SESSION_ABSOLUTE_MAX_SECONDS;
+  const boundedExp = Math.min(now + SESSION_IDLE_WINDOW_SECONDS, absoluteMaxExp);
+
+  if (boundedExp <= now) {
+    return null;
+  }
+
   const payload: OrganizerSessionPayload = {
     role: 'organizer',
-    iat: now,
-    exp: now + SESSION_DURATION_SECONDS,
+    iat: originalIat,
+    exp: boundedExp,
+    maxExp: absoluteMaxExp,
     nonce: crypto.randomBytes(16).toString('hex'),
   };
 
@@ -161,10 +179,11 @@ export function createOrganizerSessionToken(): string | null {
 }
 
 /**
- * Verifies a session token's cryptographic signature, expiration, and role.
+ * Verifies a session token's cryptographic signature, expiration, absolute ceiling, and role.
  */
 export function verifyOrganizerSessionToken(
-  token: string | undefined
+  token: string | undefined,
+  nowSeconds?: number
 ): { isValid: true; payload: OrganizerSessionPayload } | { isValid: false; reason: string } {
   if (!token || typeof token !== 'string') {
     return { isValid: false, reason: 'missing_session' };
@@ -211,14 +230,90 @@ export function verifyOrganizerSessionToken(
       return { isValid: false, reason: 'invalid_role' };
     }
 
-    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
+      return { isValid: false, reason: 'malformed_payload' };
+    }
+
+    const now = nowSeconds ?? Math.floor(Date.now() / 1000);
     if (payload.exp <= now) {
       return { isValid: false, reason: 'expired_session' };
+    }
+
+    if (typeof payload.maxExp === 'number') {
+      if (payload.maxExp <= now || payload.exp > payload.maxExp) {
+        return { isValid: false, reason: 'expired_session' };
+      }
     }
 
     return { isValid: true, payload };
   } catch {
     return { isValid: false, reason: 'malformed_payload' };
+  }
+}
+
+/**
+ * Pure helper computing whether an active organizer session should undergo bounded sliding renewal.
+ * - Renews when <= 2 hours remain in the current 4-hour sliding window.
+ * - Never extends past the original 12-hour hard ceiling (`maxExp`).
+ */
+export function buildRenewedOrganizerSessionToken(
+  payload: OrganizerSessionPayload,
+  nowSeconds?: number
+): { token: string; maxAgeSeconds: number } | null {
+  const now = nowSeconds ?? Math.floor(Date.now() / 1000);
+  const effectiveMaxExp =
+    typeof payload.maxExp === 'number'
+      ? payload.maxExp
+      : payload.iat + SESSION_ABSOLUTE_MAX_SECONDS;
+
+  if (now >= effectiveMaxExp) {
+    return null;
+  }
+
+  const remainingWindow = payload.exp - now;
+  if (remainingWindow > SESSION_RENEW_THRESHOLD_SECONDS) {
+    return null;
+  }
+
+  const nextExp = Math.min(now + SESSION_IDLE_WINDOW_SECONDS, effectiveMaxExp);
+  if (nextExp <= payload.exp) {
+    return null;
+  }
+
+  const renewedToken = createOrganizerSessionToken({
+    iat: payload.iat,
+    maxExp: effectiveMaxExp,
+    nowSeconds: now,
+  });
+
+  if (!renewedToken) {
+    return null;
+  }
+
+  return {
+    token: renewedToken,
+    maxAgeSeconds: Math.max(1, nextExp - now),
+  };
+}
+
+/**
+ * Renews the organizer session cookie during active Server Action / Route Handler usage,
+ * bounded strictly by the session's original 12-hour absolute maximum lifetime.
+ */
+export async function renewOrganizerSessionIfNeeded(
+  payload: OrganizerSessionPayload
+): Promise<boolean> {
+  const renewal = buildRenewedOrganizerSessionToken(payload);
+  if (!renewal) {
+    return false;
+  }
+
+  try {
+    await setOrganizerSessionCookie(renewal.token, renewal.maxAgeSeconds);
+    return true;
+  } catch {
+    // Gracefully skip cookie write if invoked in a read-only rendering context
+    return false;
   }
 }
 
@@ -244,14 +339,17 @@ export async function getOrganizerAuthSession(): Promise<
  * Sets an HTTP-only, secure, lax session cookie on the response.
  * Uses sameSite: 'lax' to ensure robust cookie persistence across Server Action round trips in production.
  */
-export async function setOrganizerSessionCookie(token: string): Promise<void> {
+export async function setOrganizerSessionCookie(
+  token: string,
+  maxAgeSeconds: number = SESSION_IDLE_WINDOW_SECONDS
+): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(ORGANIZER_COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: SESSION_DURATION_SECONDS,
+    maxAge: maxAgeSeconds,
   });
 }
 
