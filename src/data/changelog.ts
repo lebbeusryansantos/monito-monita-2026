@@ -105,6 +105,35 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-12-christmas-tracker-operational-hardening',
+    dateLabel: 'December 12, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Christmas Day Tracker Reliability & Data Protection',
+    summary:
+      'Hardened the Christmas Day Gift Tracker against accidental loss of unsaved edits, mid-event session expiration, simultaneous organizer overwrites, and duplicate save taps in preparation for December 25.',
+    changes: [
+      {
+        category: 'improved',
+        title: 'Unsaved Changes Protection & Export Warnings',
+        description:
+          'Added a clear unsaved-changes banner and confirmation prompts before refreshing, locking, leaving the tracker, closing the tab, or exporting Excel and CSV backups while unsaved edits are still pending.',
+      },
+      {
+        category: 'fixed',
+        title: 'Draft Preservation on Session Expiry & Bounded Renewal',
+        description:
+          'Preserved all unsaved organizer edits if a session expires with an in-place re-authentication dialog so work can be saved without retyping, and added activity-based session renewal within a bounded event-day lifetime.',
+      },
+      {
+        category: 'improved',
+        title: 'Concurrent Edit Protection, Duplicate-Save Guard & Export Safety',
+        description:
+          'Protected against simultaneous organizer overwrites with clear conflict notices and one-click latest-record refresh, prevented accidental duplicate saves on the same recipient, and added safe spreadsheet text handling to Excel backups.',
+      },
+    ],
+  },
+  {
     id: '2026-12-12-responsive-christmas-day-gift-tracker',
     dateLabel: 'December 12, 2026',
     monthGroup: 'December 2026',
