@@ -1,8 +1,18 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { UserCheck, FileEdit, ArrowRight, X, CheckCircle2 } from 'lucide-react';
-import { Navbar } from './Navbar';
+import Link from 'next/link';
+import {
+  FileEdit,
+  ArrowRight,
+  ArrowLeft,
+  X,
+  CheckCircle2,
+  Gift,
+  BookOpen,
+  Sparkles,
+} from 'lucide-react';
+import { Navbar, MainViewTab } from './Navbar';
 import { FamilyCatalog } from './FamilyCatalog';
 import { PinLogin } from './PinLogin';
 import { WishlistForm } from './WishlistForm';
@@ -30,7 +40,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   dataSource,
   errorMessage,
 }) => {
-  const [activeTab, setActiveTab] = useState<'catalog' | 'submit' | 'organizer'>('catalog');
+  const [activeTab, setActiveTab] = useState<MainViewTab>('home');
   const [participants, setParticipants] = useState<Participant[]>(initialParticipants);
   const [groups] = useState<FamilyGroup[]>(initialGroups);
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
@@ -133,7 +143,15 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const handleSaveAndFinishLater = (participantName: string, syncedToServer: boolean) => {
     setDraftSavedNotice({ participantName, syncedToServer });
     setDismissedResumePrompt(false);
-    setActiveTab('catalog');
+    setActiveTab('home');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  // Card 1 entry: always open the simple participant-selection dropdown screen
+  const handleOpenSubmitCard = () => {
+    setIsAuthorizedToEdit(false);
+    setSubmissionSuccessNotification(null);
+    setActiveTab('submit');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -228,8 +246,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       isOverwrite,
     });
 
-    // 5. Return to public family catalog
-    setActiveTab('catalog');
+    // 5. Return participant cleanly to the two-card homepage with confirmation banner
+    setActiveTab('home');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -370,18 +388,62 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         setActiveTab={setActiveTab}
         currentParticipant={currentParticipant}
         onLogout={handleSwitchParticipant}
-        onOpenMyWishlist={() => handleOpenSubmitWishlist()}
-        pendingCount={0}
+        onOpenSubmitCard={handleOpenSubmitCard}
         approvedCount={sharedCount}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 pb-8">
-        {/* Draft Saved Reassurance Banner (shown right after clicking Save and Finish Later) */}
-        {activeTab === 'catalog' && draftSavedNotice && (
+        {/* Submission Success Banner (shown on the two-card homepage after saving/updating a wishlist) */}
+        {activeTab === 'home' && submissionSuccessNotification && (
           <div
             role="status"
-            className="mb-5 bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            className="max-w-4xl mx-auto mb-6 bg-emerald-50 border border-emerald-300 rounded-2xl p-4 sm:p-5 text-xs sm:text-sm text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold text-emerald-950 text-sm sm:text-base">
+                  {submissionSuccessNotification.isOverwrite
+                    ? `Wishlist updated for ${submissionSuccessNotification.participantName}!`
+                    : `Wishlist submitted for ${submissionSuccessNotification.participantName}!`}
+                </p>
+                <p className="text-xs sm:text-sm text-emerald-800 mt-0.5">
+                  Saved gift request: <strong>{submissionSuccessNotification.giftName}</strong>. It is now live in the family catalog.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmissionSuccessNotification(null);
+                  setActiveTab('catalog');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>View Wishlists</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubmissionSuccessNotification(null)}
+                aria-label="Dismiss submission confirmation"
+                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Draft Saved Reassurance Banner (shown right after clicking Save and Finish Later) */}
+        {(activeTab === 'home' || activeTab === 'catalog') && draftSavedNotice && (
+          <div
+            role="status"
+            className={`${
+              activeTab === 'home' ? 'max-w-4xl mx-auto' : ''
+            } mb-5 bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs`}
           >
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -426,10 +488,14 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         {resumableDraft &&
           !draftSavedNotice &&
           !dismissedResumePrompt &&
-          (activeTab === 'catalog' || (activeTab === 'submit' && (!currentParticipant || !isAuthorizedToEdit))) && (
+          (activeTab === 'home' ||
+            activeTab === 'catalog' ||
+            (activeTab === 'submit' && !isAuthorizedToEdit)) && (
             <div
               role="status"
-              className="mb-5 bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs sm:text-sm text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+              className={`${
+                activeTab === 'home' ? 'max-w-4xl mx-auto' : ''
+              } mb-5 bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-xs sm:text-sm text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs`}
             >
               <div className="flex items-start gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-[#0f4c3a] shrink-0 mt-0.5">
@@ -465,27 +531,140 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             </div>
           )}
 
+        {/* ===================================================================== */}
+        {/* NEW SIMPLIFIED TWO-CARD HOMEPAGE                                      */}
+        {/* ===================================================================== */}
+        {activeTab === 'home' && (
+          <section
+            aria-label="Monito Monita 2026 Homepage"
+            className="max-w-4xl mx-auto py-4 sm:py-10 space-y-6 sm:space-y-8"
+          >
+            {/* Welcoming Header */}
+            <div className="text-center space-y-2.5 sm:space-y-3 px-2">
+              <div className="inline-flex items-center gap-1.5 bg-emerald-50 text-[#0f4c3a] text-xs font-bold px-3.5 py-1.5 rounded-full border border-emerald-200">
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Pamilya Christmas Gift Exchange</span>
+              </div>
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-stone-900">
+                Monito Monita 2026
+              </h1>
+              <p className="text-sm sm:text-base text-stone-600 max-w-xl mx-auto leading-relaxed">
+                Welcome! Choose an option below to submit or edit your wishlist, or view all family wishlists.
+              </p>
+            </div>
+
+            {/* Two Prominent Clickable Rectangular Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+              {/* CARD 1: SUBMIT / EDIT WISHLIST */}
+              <button
+                type="button"
+                onClick={handleOpenSubmitCard}
+                className="group w-full text-left bg-white hover:bg-rose-50/40 rounded-2xl sm:rounded-3xl border-2 border-[#e5ded3] hover:border-[#991b1b] p-6 sm:p-8 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[210px] sm:min-h-[250px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#991b1b] focus-visible:ring-offset-2"
+              >
+                <div className="space-y-4">
+                  <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#991b1b] to-[#7f1d1d] text-white flex items-center justify-center shadow-sm">
+                    <FileEdit className="w-6 h-6 sm:w-7 sm:h-7 text-amber-200" />
+                  </div>
+                  <div className="space-y-2">
+                    <h2 className="text-xl sm:text-2xl font-black tracking-tight text-stone-900 group-hover:text-[#991b1b] transition-colors">
+                      SUBMIT / EDIT WISHLIST
+                    </h2>
+                    <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
+                      Submit a new 2026 gift request or update an existing wishlist by choosing your name.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-6 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-[#991b1b]">
+                    <span>Choose your name</span>
+                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+              </button>
+
+              {/* CARD 2: VIEW WISHLISTS */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('catalog')}
+                className="group w-full text-left bg-white hover:bg-emerald-50/40 rounded-2xl sm:rounded-3xl border-2 border-[#e5ded3] hover:border-[#0f4c3a] p-6 sm:p-8 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[210px] sm:min-h-[250px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#0f4c3a] to-[#0a3528] text-white flex items-center justify-center shadow-sm shrink-0">
+                      <Gift className="w-6 h-6 sm:w-7 sm:h-7 text-amber-200" />
+                    </div>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-[#0f4c3a] border border-emerald-200 text-xs font-bold whitespace-nowrap tabular-nums">
+                      {sharedCount} of {participants.length} submitted
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    <h2 className="text-xl sm:text-2xl font-black tracking-tight text-stone-900 group-hover:text-[#0f4c3a] transition-colors">
+                      VIEW WISHLISTS
+                    </h2>
+                    <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
+                      Browse all family wishlists, gift details, prices, and submission statuses.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-6 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm sm:text-base font-bold text-[#0f4c3a]">
+                    <span>Open family catalog</span>
+                    <ArrowRight className="w-4 h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {/* Subtle, Minimal Key Info Strip */}
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs sm:text-sm text-stone-500 pt-2">
+              <span>
+                <strong className="text-stone-700">₱500</strong> gift budget
+              </span>
+              <span className="text-stone-300" aria-hidden="true">•</span>
+              <span>
+                Revelation Day: <strong className="text-stone-700">December 25, 2026</strong>
+              </span>
+              <span className="text-stone-300" aria-hidden="true">•</span>
+              <Link
+                href="/rules"
+                className="inline-flex items-center gap-1 font-semibold text-[#0f4c3a] hover:underline"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Read the Rulebook</span>
+              </Link>
+            </div>
+          </section>
+        )}
+
         {activeTab === 'catalog' && (
-          <FamilyCatalog
-            participants={participants}
-            groups={groups}
-            currentParticipant={currentParticipant}
-            onSwitchParticipant={handleSwitchParticipant}
-            onOpenSubmitWishlist={handleOpenSubmitWishlist}
-            submissionSuccessNotification={submissionSuccessNotification}
-            onDismissNotification={() => setSubmissionSuccessNotification(null)}
-          />
+          <div className="space-y-4">
+            <div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('home')}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back to Home</span>
+              </button>
+            </div>
+            <FamilyCatalog
+              participants={participants}
+              groups={groups}
+              currentParticipant={currentParticipant}
+              onSwitchParticipant={handleSwitchParticipant}
+              onOpenSubmitWishlist={handleOpenSubmitWishlist}
+              submissionSuccessNotification={submissionSuccessNotification}
+              onDismissNotification={() => setSubmissionSuccessNotification(null)}
+            />
+          </div>
         )}
 
         {activeTab === 'submit' && (
           <div>
-            {!currentParticipant ? (
-              <PinLogin
-                participants={participants}
-                groups={groups}
-                onLoginSuccess={handleLoginSuccess}
-              />
-            ) : isAuthorizedToEdit ? (
+            {isAuthorizedToEdit && currentParticipant ? (
               <WishlistForm
                 key={currentParticipant.id}
                 participant={currentParticipant}
@@ -497,58 +676,39 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 initialEditorAcknowledgment={activeAcknowledgment[currentParticipant.id]}
               />
             ) : (
-              <div className="max-w-md mx-auto bg-white rounded-2xl p-6 border border-[#e5ded3] shadow-xs text-center space-y-4 my-8">
-                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-900 flex items-center justify-center mx-auto">
-                  <UserCheck className="w-6 h-6" />
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300">
-                    {currentParticipant.groupName}
-                  </span>
-                  <h2 className="text-xl font-black text-stone-900 mt-2">
-                    {currentParticipant.name}&apos;s Wishlist
-                  </h2>
-                  <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                    You are viewing as {currentParticipant.name}. Please confirm who is submitting or editing before accessing the form.
-                  </p>
-                </div>
-                <div className="space-y-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingParticipant(currentParticipant)}
-                    className="w-full py-2.5 px-4 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer"
-                  >
-                    Confirm &amp; Proceed to Wishlist Form &rarr;
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSwitchParticipant}
-                    className="w-full py-2 px-4 bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold rounded-xl border border-stone-200 transition-colors cursor-pointer"
-                  >
-                    Switch Participant
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('catalog')}
-                    className="w-full py-1.5 text-xs text-stone-400 hover:text-stone-600 transition-colors cursor-pointer"
-                  >
-                    Back to Catalog
-                  </button>
-                </div>
-              </div>
+              <PinLogin
+                key={currentParticipant?.id || 'choose-participant'}
+                participants={participants}
+                groups={groups}
+                initialParticipantId={currentParticipant?.id || ''}
+                onLoginSuccess={handleLoginSuccess}
+                onBackToHome={() => setActiveTab('home')}
+              />
             )}
           </div>
         )}
 
         {activeTab === 'organizer' && (
-          <OrganizerDashboard
-            participants={participants}
-            onApproveWishlist={handleApproveWishlist}
-            onRejectWishlist={handleRejectWishlist}
-            onToggleFulfillment={handleToggleFulfillment}
-            onUpdatePickedBy={handleUpdatePickedBy}
-            onDeleteWishlist={handleDeleteWishlist}
-          />
+          <div className="space-y-4">
+            <div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('home')}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back to Home</span>
+              </button>
+            </div>
+            <OrganizerDashboard
+              participants={participants}
+              onApproveWishlist={handleApproveWishlist}
+              onRejectWishlist={handleRejectWishlist}
+              onToggleFulfillment={handleToggleFulfillment}
+              onUpdatePickedBy={handleUpdatePickedBy}
+              onDeleteWishlist={handleDeleteWishlist}
+            />
+          </div>
         )}
       </main>
 

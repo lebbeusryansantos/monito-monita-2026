@@ -4,26 +4,27 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Gift,
+  Home,
   ShieldCheck,
-  UserCheck,
   Sparkles,
   LogOut,
   BookOpen,
   History,
+  FileEdit,
   Menu,
   X,
-  ChevronDown,
 } from 'lucide-react';
 import { Participant } from '../types';
 import { SUBMISSION_DEADLINE_MONTH_DAY } from '../lib/constants/deadline';
 
+export type MainViewTab = 'home' | 'catalog' | 'submit' | 'organizer';
+
 interface NavbarProps {
-  activeTab: 'catalog' | 'submit' | 'organizer';
-  setActiveTab: (tab: 'catalog' | 'submit' | 'organizer') => void;
+  activeTab: MainViewTab;
+  setActiveTab: (tab: MainViewTab) => void;
   currentParticipant: Participant | null;
   onLogout: () => void;
-  onOpenMyWishlist?: () => void;
-  pendingCount?: number;
+  onOpenSubmitCard?: () => void;
   approvedCount: number;
 }
 
@@ -32,14 +33,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   currentParticipant,
   onLogout,
-  onOpenMyWishlist,
+  onOpenSubmitCard,
   approvedCount,
 }) => {
-  const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-
-  const tabletMenuRef = useRef<HTMLDivElement | null>(null);
   const mobileHeaderRef = useRef<HTMLElement | null>(null);
 
   // Subtle scroll elevation when the sticky header detaches from the top
@@ -52,23 +50,19 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Close open dropdown/drawer on Escape key or clicking outside
+  // Close mobile drawer on Escape key or clicking outside
   useEffect(() => {
-    if (!tabletMenuOpen && !mobileMenuOpen) return;
+    if (!mobileMenuOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setTabletMenuOpen(false);
         setMobileMenuOpen(false);
       }
     };
 
     const handlePointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (tabletMenuOpen && tabletMenuRef.current && !tabletMenuRef.current.contains(target)) {
-        setTabletMenuOpen(false);
-      }
-      if (mobileMenuOpen && mobileHeaderRef.current && !mobileHeaderRef.current.contains(target)) {
+      if (mobileHeaderRef.current && !mobileHeaderRef.current.contains(target)) {
         setMobileMenuOpen(false);
       }
     };
@@ -79,66 +73,49 @@ export const Navbar: React.FC<NavbarProps> = ({
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handlePointerDown);
     };
-  }, [tabletMenuOpen, mobileMenuOpen]);
+  }, [mobileMenuOpen]);
 
-  // Close collapsible menus cleanly if viewport resizes across breakpoints
+  // Close mobile drawer cleanly if viewport widens to tablet/desktop
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth >= 1024) {
-        setTabletMenuOpen(false);
+      if (window.innerWidth >= 768) {
         setMobileMenuOpen(false);
-      } else if (window.innerWidth >= 768) {
-        setMobileMenuOpen(false);
-      } else {
-        setTabletMenuOpen(false);
       }
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const closeMenus = () => {
-    setTabletMenuOpen(false);
-    setMobileMenuOpen(false);
+  const closeMenu = () => setMobileMenuOpen(false);
+
+  const handleSelectHome = () => {
+    closeMenu();
+    setActiveTab('home');
   };
 
   const handleSelectCatalog = () => {
-    closeMenus();
+    closeMenu();
     setActiveTab('catalog');
   };
 
-  const handleSelectWishlist = () => {
-    closeMenus();
-    if (onOpenMyWishlist) {
-      onOpenMyWishlist();
+  const handleSelectSubmit = () => {
+    closeMenu();
+    if (onOpenSubmitCard) {
+      onOpenSubmitCard();
     } else {
       setActiveTab('submit');
     }
   };
 
   const handleSelectOrganizer = () => {
-    closeMenus();
+    closeMenu();
     setActiveTab('organizer');
   };
 
   const handleSwitchParticipant = () => {
-    closeMenus();
+    closeMenu();
     onLogout();
   };
-
-  const myWishlistLabel = currentParticipant
-    ? currentParticipant.activeWishlist
-      ? 'Edit My Wish'
-      : 'Submit Wish'
-    : 'My Wishlist';
-
-  const mobileQuickLabel = currentParticipant
-    ? currentParticipant.activeWishlist
-      ? 'Edit Wish'
-      : 'Submit'
-    : 'My Wish';
-
-  const isSecondaryActive = activeTab === 'organizer';
 
   return (
     <>
@@ -161,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Unified Sticky Top Navigation Bar (Desktop, Tablet / iPad, Mobile) */}
+      {/* Unified Sticky Top Navigation Bar (Clean & Minimal across Desktop, Tablet, Mobile) */}
       <header
         ref={mobileHeaderRef}
         className={`sticky top-0 z-40 border-b border-[#e5ded3] transition-shadow duration-200 ${
@@ -172,12 +149,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
           <div className="flex items-center justify-between h-14 sm:h-16 gap-3">
-            {/* Left: Brand Identity (Protected with shrink-0 so it never collides with nav items) */}
+            {/* Left: Brand Identity — Always returns to the Homepage */}
             <button
               type="button"
-              onClick={handleSelectCatalog}
+              onClick={handleSelectHome}
               className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group shrink-0 text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] rounded-xl py-1 pr-1"
-              aria-label="Monito Monita 2026 — Go to Family Catalog"
+              aria-label="Monito Monita 2026 — Go to Homepage"
             >
               <div className="w-8 h-8 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-xl bg-gradient-to-br from-[#991b1b] to-[#7f1d1d] flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform shrink-0">
                 <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200" />
@@ -191,75 +168,48 @@ export const Navbar: React.FC<NavbarProps> = ({
                     2026
                   </span>
                 </div>
-                <p className="text-[11px] text-stone-500 font-medium whitespace-nowrap hidden md:block lg:hidden xl:block mt-0.5">
+                <p className="text-[11px] text-stone-500 font-medium whitespace-nowrap hidden sm:block mt-0.5">
                   Pamilya Christmas Gift Exchange
                 </p>
               </div>
             </button>
 
             {/* ===================================================================== */}
-            {/* DESKTOP & iPAD LANDSCAPE NAVIGATION (lg: >= 1024px)                   */}
+            {/* DESKTOP & TABLET NAVIGATION (md: >= 768px)                            */}
+            {/* Simplified to essential links so Homepage remains the obvious hub     */}
             {/* ===================================================================== */}
-            <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
-              <nav aria-label="Primary Navigation" className="flex items-center gap-1 xl:gap-1.5">
+            <div className="hidden md:flex items-center gap-2 lg:gap-3 shrink-0">
+              <nav aria-label="Primary Navigation" className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleSelectCatalog}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    activeTab === 'catalog'
+                  onClick={handleSelectHome}
+                  aria-current={activeTab === 'home' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    activeTab === 'home'
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                   }`}
                 >
-                  <Gift className="w-4 h-4 shrink-0" />
-                  <span>Wishlists</span>
-                  <span
-                    className={`text-xs px-1.5 py-0.5 rounded-full font-bold leading-none ${
-                      activeTab === 'catalog'
-                        ? 'bg-emerald-800 text-amber-200'
-                        : 'bg-stone-200 text-stone-700'
-                    }`}
-                  >
-                    {approvedCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSelectWishlist}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    activeTab === 'submit'
-                      ? 'bg-[#991b1b] text-white shadow-xs'
-                      : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                  }`}
-                >
-                  <UserCheck className="w-4 h-4 shrink-0" />
-                  <span>{myWishlistLabel}</span>
+                  <Home className="w-4 h-4 shrink-0" />
+                  <span>Home</span>
                 </button>
 
                 <Link
                   href="/rules"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer text-stone-700 hover:text-stone-950 hover:bg-stone-100"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
                 >
                   <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Rulebook</span>
                 </Link>
 
-                <Link
-                  href="/updates"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer text-stone-700 hover:text-stone-950 hover:bg-stone-100"
-                >
-                  <History className="w-4 h-4 text-[#0f4c3a] shrink-0" />
-                  <span>Updates</span>
-                </Link>
-
                 <button
                   type="button"
                   onClick={handleSelectOrganizer}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  aria-current={activeTab === 'organizer' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === 'organizer'
                       ? 'bg-stone-900 text-white shadow-xs'
-                      : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
+                      : 'text-stone-600 hover:text-stone-950 hover:bg-stone-100'
                   }`}
                 >
                   <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
@@ -267,14 +217,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               </nav>
 
-              {/* Signed-In Participant Indicator (Desktop) */}
+              {/* Signed-In Participant Indicator (shown only when a participant is selected) */}
               {currentParticipant && (
                 <div className="flex items-center gap-2 pl-2.5 border-l border-stone-200 text-xs shrink-0">
                   <div className="text-right leading-tight">
                     <span className="font-semibold text-stone-800 block max-w-[110px] truncate">
                       {currentParticipant.name}
                     </span>
-                    <span className="text-stone-500 text-[11px] hidden xl:block max-w-[130px] truncate">
+                    <span className="text-stone-500 text-[11px] hidden lg:block max-w-[130px] truncate">
                       {currentParticipant.groupName}
                     </span>
                   </div>
@@ -292,162 +242,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* ===================================================================== */}
-            {/* TABLET / iPAD PORTRAIT NAVIGATION (md: 768px - 1023px)                */}
-            {/* Keeps Wishlists & My Wishlist prominent + secondary options in Menu   */}
-            {/* ===================================================================== */}
-            <nav
-              aria-label="Tablet Navigation"
-              className="hidden md:flex lg:hidden items-center gap-2 shrink-0"
-            >
-              <button
-                type="button"
-                onClick={handleSelectCatalog}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === 'catalog'
-                    ? 'bg-[#0f4c3a] text-white shadow-xs'
-                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                }`}
-              >
-                <Gift className="w-4 h-4 shrink-0" />
-                <span>Wishlists</span>
-                <span
-                  className={`text-xs px-1.5 py-0.5 rounded-full font-bold leading-none ${
-                    activeTab === 'catalog'
-                      ? 'bg-emerald-800 text-amber-200'
-                      : 'bg-stone-200 text-stone-700'
-                  }`}
-                >
-                  {approvedCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSelectWishlist}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeTab === 'submit'
-                    ? 'bg-[#991b1b] text-white shadow-xs'
-                    : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
-                }`}
-              >
-                <UserCheck className="w-4 h-4 shrink-0" />
-                <span>{myWishlistLabel}</span>
-              </button>
-
-              {/* Secondary Dropdown Menu for Tablet */}
-              <div ref={tabletMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setTabletMenuOpen((prev) => !prev)}
-                  aria-expanded={tabletMenuOpen}
-                  aria-haspopup="menu"
-                  aria-controls="tablet-nav-menu"
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-sm font-semibold border whitespace-nowrap transition-colors cursor-pointer ${
-                    tabletMenuOpen || isSecondaryActive
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
-                      : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100 hover:text-stone-950'
-                  }`}
-                >
-                  <span>More</span>
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-150 ${
-                      tabletMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {tabletMenuOpen && (
-                  <div
-                    id="tablet-nav-menu"
-                    role="menu"
-                    aria-label="More navigation options"
-                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-[#e5ded3] shadow-xl py-2 z-50"
-                  >
-                    <Link
-                      href="/rules"
-                      role="menuitem"
-                      onClick={closeMenus}
-                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-[#FAF7F2] hover:text-stone-950 transition-colors"
-                    >
-                      <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Rulebook</span>
-                    </Link>
-
-                    <Link
-                      href="/updates"
-                      role="menuitem"
-                      onClick={closeMenus}
-                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-[#FAF7F2] hover:text-stone-950 transition-colors"
-                    >
-                      <History className="w-4 h-4 text-[#0f4c3a] shrink-0" />
-                      <span>Updates &amp; Change History</span>
-                    </Link>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleSelectOrganizer}
-                      className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-left transition-colors cursor-pointer ${
-                        activeTab === 'organizer'
-                          ? 'bg-stone-900 text-white'
-                          : 'text-stone-700 hover:bg-[#FAF7F2] hover:text-stone-950'
-                      }`}
-                    >
-                      <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Organizer Dashboard</span>
-                    </button>
-
-                    {currentParticipant && (
-                      <>
-                        <div className="my-1.5 border-t border-stone-200" />
-                        <div className="px-4 py-2 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-xs font-bold text-stone-900 block truncate">
-                              {currentParticipant.name}
-                            </span>
-                            <span className="text-[11px] text-stone-500 block truncate">
-                              {currentParticipant.groupName}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={handleSwitchParticipant}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer shrink-0"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                            <span>Switch</span>
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            </nav>
-
-            {/* ===================================================================== */}
-            {/* MOBILE NAVIGATION CONTROLS (< 768px: 360px - 767px)                   */}
-            {/* Compact primary action + accessible Menu button (no bottom bar clash) */}
+            {/* MOBILE NAVIGATION CONTROLS (< 768px)                                  */}
             {/* ===================================================================== */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
-              {activeTab === 'submit' ? (
+              {activeTab !== 'home' && (
                 <button
                   type="button"
-                  onClick={handleSelectCatalog}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl bg-[#0f4c3a] text-white text-xs font-bold whitespace-nowrap shadow-2xs cursor-pointer"
+                  onClick={handleSelectHome}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-[#0f4c3a] text-white text-xs font-bold whitespace-nowrap shadow-2xs cursor-pointer"
                 >
-                  <Gift className="w-3.5 h-3.5 shrink-0" />
-                  <span>Wishlists</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSelectWishlist}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl bg-[#991b1b] text-white text-xs font-bold whitespace-nowrap shadow-2xs cursor-pointer"
-                >
-                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>{mobileQuickLabel}</span>
+                  <Home className="w-3.5 h-3.5 shrink-0" />
+                  <span>Home</span>
                 </button>
               )}
 
@@ -479,6 +284,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="max-w-7xl mx-auto px-3 py-3 space-y-1.5">
               <button
                 type="button"
+                onClick={handleSelectHome}
+                className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'home'
+                    ? 'bg-[#0f4c3a] text-white'
+                    : 'text-stone-800 hover:bg-[#FAF7F2]'
+                }`}
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Home</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSelectSubmit}
+                className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'submit'
+                    ? 'bg-[#991b1b] text-white'
+                    : 'text-stone-800 hover:bg-[#FAF7F2]'
+                }`}
+              >
+                <FileEdit className="w-4 h-4 shrink-0" />
+                <span>Submit / Edit Wishlist</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleSelectCatalog}
                 className={`w-full flex items-center justify-between px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                   activeTab === 'catalog'
@@ -488,7 +319,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <span className="inline-flex items-center gap-2.5">
                   <Gift className="w-4 h-4 shrink-0" />
-                  <span>Family Wishlists</span>
+                  <span>View Wishlists</span>
                 </span>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-bold ${
@@ -501,35 +332,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleSelectWishlist}
-                className={`w-full flex items-center justify-between px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'submit'
-                    ? 'bg-[#991b1b] text-white'
-                    : 'text-stone-800 hover:bg-[#FAF7F2]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <UserCheck className="w-4 h-4 shrink-0" />
-                  <span>{myWishlistLabel}</span>
-                </span>
-                {currentParticipant && (
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
-                      activeTab === 'submit'
-                        ? 'bg-rose-950/60 text-rose-100'
-                        : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    {currentParticipant.name.split(' ')[0]}
-                  </span>
-                )}
-              </button>
+              <div className="my-1 border-t border-stone-100" />
 
               <Link
                 href="/rules"
-                onClick={closeMenus}
+                onClick={closeMenu}
                 className="w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-stone-800 hover:bg-[#FAF7F2] transition-colors"
               >
                 <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
@@ -538,7 +345,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               <Link
                 href="/updates"
-                onClick={closeMenus}
+                onClick={closeMenu}
                 className="w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-stone-800 hover:bg-[#FAF7F2] transition-colors"
               >
                 <History className="w-4 h-4 text-[#0f4c3a] shrink-0" />
@@ -551,7 +358,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                   activeTab === 'organizer'
                     ? 'bg-stone-900 text-white'
-                    : 'text-stone-800 hover:bg-[#FAF7F2]'
+                    : 'text-stone-700 hover:bg-[#FAF7F2]'
                 }`}
               >
                 <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
@@ -562,7 +369,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="pt-2 mt-2 border-t border-[#e5ded3] flex items-center justify-between gap-2 px-2">
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-stone-900 block truncate">
-                      Signed in as {currentParticipant.name}
+                      Selected: {currentParticipant.name}
                     </span>
                     <span className="text-[11px] text-stone-500 block truncate">
                       {currentParticipant.groupName}
