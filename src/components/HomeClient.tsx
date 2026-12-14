@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import {
   FileEdit,
@@ -31,6 +31,8 @@ import {
   WishlistDraftRecord,
 } from '../lib/drafts/wishlistDraft';
 import { formatPhilippineTimestamp } from '../lib/constants/deadline';
+import { deriveFamilyActivityFromParticipants } from '../lib/activity/familyActivity';
+import { FamilyActivityFeed } from './FamilyActivityFeed';
 
 interface HomeClientProps {
   initialParticipants: Participant[];
@@ -75,8 +77,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     syncedToServer: boolean;
   } | null>(null);
 
-  // Compute counts
+  // Compute counts & sanitized public recent activity (latest 5 submissions/edits)
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
+  const recentFamilyActivity = useMemo(
+    () => deriveFamilyActivityFromParticipants(participants, 5),
+    [participants]
+  );
 
   // Guard so URL navigation triggers (e.g. ?tab=submit from /rules) only run once on arrival
   const hasHandledInitialRouteRef = useRef<boolean>(false);
@@ -694,6 +700,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 <span>Read the Rulebook</span>
               </Link>
             </div>
+
+            {/* Quiet, Live Family Activity Feed (latest 5 public submissions/edits only) */}
+            <FamilyActivityFeed
+              initialEvents={recentFamilyActivity}
+              enableLivePolling={dataSource === 'supabase'}
+            />
           </section>
         )}
 
