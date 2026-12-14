@@ -770,15 +770,28 @@ export async function submitWishlistAction(
         // Ignore if draft does not exist or migration is pending
       }
 
-      // Record strictly public-safe submission activity event after confirmed DB insert (non-blocking)
+      // Read back the atomically trigger-recorded submission event (or insert safely if trigger not yet installed)
       try {
-        await client.from('family_activity_events').insert({
-          participant_id: sanitized.participantId,
-          participant_name: authoritativeParticipant.name,
-          action: 'submitted',
-          occurred_at: insertedRecord.submitted_at,
-          edit_number: 0,
-        });
+        const { data: existingAct, error: actLookupError } = await client
+          .from('family_activity_events')
+          .select('id')
+          .eq('participant_id', sanitized.participantId)
+          .eq('action', 'submitted')
+          .eq('occurred_at', insertedRecord.submitted_at)
+          .maybeSingle();
+
+        if (!actLookupError && !existingAct) {
+          await client.from('family_activity_events').upsert(
+            {
+              participant_id: sanitized.participantId,
+              participant_name: authoritativeParticipant.name,
+              action: 'submitted',
+              occurred_at: insertedRecord.submitted_at,
+              edit_number: 0,
+            },
+            { onConflict: 'participant_id,action,occurred_at', ignoreDuplicates: true }
+          );
+        }
       } catch {
         // Non-blocking if activity events migration has not yet been applied
       }
@@ -1075,26 +1088,44 @@ export async function submitWishlistAction(
     const returnedEditedAt =
       updatedRecord.participant_edited_at ?? nextEditTimestamp;
 
-    // Record strictly public-safe edit activity event with authoritative per-participant edit count (non-blocking)
+    // Read back the atomically trigger-recorded edit event (and its authoritative edit_number),
+    // falling back to an idempotent upsert only if the table exists without the trigger.
     let recordedEditNumber: number | undefined = undefined;
     try {
-      const { count: priorEditCount, error: countError } = await client
+      const { data: triggerRecorded, error: triggerLookupError } = await client
         .from('family_activity_events')
-        .select('id', { count: 'exact', head: true })
+        .select('edit_number')
         .eq('participant_id', sanitized.participantId)
-        .eq('action', 'edited');
+        .eq('action', 'edited')
+        .eq('occurred_at', returnedEditedAt)
+        .maybeSingle();
 
-      if (!countError) {
-        const nextEditNumber = (priorEditCount ?? 0) + 1;
-        const { error: actInsertError } = await client.from('family_activity_events').insert({
-          participant_id: sanitized.participantId,
-          participant_name: authoritativeParticipant.name,
-          action: 'edited',
-          occurred_at: returnedEditedAt,
-          edit_number: nextEditNumber,
-        });
-        if (!actInsertError) {
-          recordedEditNumber = nextEditNumber;
+      if (!triggerLookupError && triggerRecorded) {
+        if (typeof triggerRecorded.edit_number === 'number' && triggerRecorded.edit_number >= 1) {
+          recordedEditNumber = triggerRecorded.edit_number;
+        }
+      } else if (!triggerLookupError) {
+        const { count: priorEditCount, error: countError } = await client
+          .from('family_activity_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('participant_id', sanitized.participantId)
+          .eq('action', 'edited');
+
+        if (!countError) {
+          const nextEditNumber = (priorEditCount ?? 0) + 1;
+          const { error: actInsertError } = await client.from('family_activity_events').upsert(
+            {
+              participant_id: sanitized.participantId,
+              participant_name: authoritativeParticipant.name,
+              action: 'edited',
+              occurred_at: returnedEditedAt,
+              edit_number: nextEditNumber,
+            },
+            { onConflict: 'participant_id,action,occurred_at', ignoreDuplicates: true }
+          );
+          if (!actInsertError) {
+            recordedEditNumber = nextEditNumber;
+          }
         }
       }
     } catch {
