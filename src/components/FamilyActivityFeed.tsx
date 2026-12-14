@@ -4,8 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileEdit, Gift, Clock } from 'lucide-react';
 import {
   DEFAULT_ACTIVITY_LIMIT,
+  FAMILY_ACTIVITY_CHANNEL_NAME,
   FamilyActivityEvent,
   formatActivityPhilippineDateTime,
+  formatEditCountBadge,
   formatRelativeActivityTime,
   getActivityActionDescription,
   mergeFamilyActivityEvents,
@@ -17,16 +19,16 @@ interface FamilyActivityFeedProps {
   enableLivePolling?: boolean;
 }
 
-const POLL_INTERVAL_MS = 25_000;
-const MIN_FOCUS_REFETCH_GAP_MS = 10_000;
-const RELATIVE_TICK_MS = 30_000;
+const POLL_INTERVAL_MS = 8_000;
+const MIN_FOCUS_REFETCH_GAP_MS = 2_000;
+const RELATIVE_TICK_MS = 15_000;
 const NEW_ITEM_HIGHLIGHT_MS = 3_500;
 
 export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
   initialEvents,
   enableLivePolling = true,
 }) => {
-  const [polledEvents, setPolledEvents] = useState<FamilyActivityEvent[]>([]);
+  const [liveEvents, setLiveEvents] = useState<FamilyActivityEvent[]>([]);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
 
@@ -35,8 +37,8 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
   const lastFetchedAtRef = useRef<number>(0);
 
   const events = useMemo(
-    () => mergeFamilyActivityEvents(initialEvents, polledEvents, DEFAULT_ACTIVITY_LIMIT),
-    [initialEvents, polledEvents]
+    () => mergeFamilyActivityEvents(initialEvents, liveEvents, DEFAULT_ACTIVITY_LIMIT),
+    [initialEvents, liveEvents]
   );
 
   // Client-only relative timestamp ticker (avoids SSR hydration mismatches)
@@ -76,15 +78,14 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
     };
   }, [events]);
 
-  // Efficient, visibility-aware live polling of the minimal /api/family-activity endpoint
+  // Real-time updates: immediate mount sync + visibility-aware polling + cross-tab BroadcastChannel
   useEffect(() => {
-    if (!enableLivePolling) return;
-
     let cancelled = false;
     let activeController: AbortController | null = null;
+    let channel: BroadcastChannel | null = null;
 
     const fetchLatestActivity = async () => {
-      if (cancelled || inFlightRef.current) return;
+      if (!enableLivePolling || cancelled || inFlightRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
 
       inFlightRef.current = true;
@@ -105,7 +106,9 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
 
         lastFetchedAtRef.current = Date.now();
         if (!cancelled && Array.isArray(payload.events) && payload.live) {
-          setPolledEvents(payload.events);
+          setLiveEvents((prev) =>
+            mergeFamilyActivityEvents(payload.events!, prev, DEFAULT_ACTIVITY_LIMIT)
+          );
           setNowMs(Date.now());
         }
       } catch {
@@ -114,6 +117,30 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
         inFlightRef.current = false;
       }
     };
+
+    // Instant cross-tab sync within the same browser session
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(FAMILY_ACTIVITY_CHANNEL_NAME);
+        channel.onmessage = (msg: MessageEvent<FamilyActivityEvent>) => {
+          const incoming = msg.data;
+          if (!cancelled && incoming && incoming.participantName && incoming.occurredAt) {
+            setLiveEvents((prev) =>
+              mergeFamilyActivityEvents([incoming], prev, DEFAULT_ACTIVITY_LIMIT)
+            );
+            setNowMs(Date.now());
+            void fetchLatestActivity();
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
+    // Immediate fresh check on mount (recovers cleanly from cached back/forward navigation)
+    const initialSyncTimer = window.setTimeout(() => {
+      void fetchLatestActivity();
+    }, 300);
 
     const interval = window.setInterval(fetchLatestActivity, POLL_INTERVAL_MS);
 
@@ -130,9 +157,11 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
     return () => {
       cancelled = true;
       activeController?.abort();
+      window.clearTimeout(initialSyncTimer);
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      channel?.close();
     };
   }, [enableLivePolling]);
 
@@ -175,6 +204,7 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
           {events.map((event) => {
             const isHighlighted = highlightedIds.includes(event.id);
             const isEdited = event.action === 'edited';
+            const editCountBadge = isEdited ? formatEditCountBadge(event.editNumber) : null;
             const relativeLabel =
               nowMs !== null ? formatRelativeActivityTime(event.occurredAt, nowMs) : '';
 
@@ -203,10 +233,20 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
                   </div>
 
                   <div className="min-w-0">
-                    <p className="text-xs sm:text-sm text-stone-800 leading-snug break-words">
-                      <strong className="font-bold text-stone-950">{event.participantName}</strong>{' '}
-                      <span>{getActivityActionDescription(event.action)}</span>
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs sm:text-sm text-stone-800 leading-snug break-words">
+                        <strong className="font-bold text-stone-950">{event.participantName}</strong>{' '}
+                        <span>{getActivityActionDescription(event.action)}</span>
+                      </p>
+                      {editCountBadge && (
+                        <span
+                          data-testid="family-activity-edit-count"
+                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200/90 text-[10px] font-bold whitespace-nowrap"
+                        >
+                          {editCountBadge}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] sm:text-xs text-stone-500 mt-0.5 tabular-nums">
                       {formatActivityPhilippineDateTime(event.occurredAt)}
                     </p>
@@ -235,7 +275,7 @@ export const FamilyActivityFeed: React.FC<FamilyActivityFeedProps> = ({
             No family activity yet
           </p>
           <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-            As family members submit or update their wishlists, the latest updates will appear here.
+            As family members submit or edit their wishlists, the latest updates will appear here.
           </p>
         </div>
       )}

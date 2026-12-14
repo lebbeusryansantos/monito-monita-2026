@@ -54,7 +54,11 @@ import {
   FIELD_LIMITS,
   validateUnitPrice,
   validateQuantity,
+  isValidPartialPriceInput,
+  sanitizeUnitPriceInput,
+  evaluateUnitPriceInsertion,
 } from '../lib/utils/validation';
+import type { FamilyActivityEvent } from '../lib/activity/familyActivity';
 import { BackToTopButton } from './BackToTopButton';
 import { DeadlineCountdown } from './DeadlineCountdown';
 import { formatPhilippineTimestamp } from '../lib/constants/deadline';
@@ -64,7 +68,11 @@ interface WishlistFormProps {
   onSaveWishlist: (updatedItem: WishlistItem) => void;
   onBackToCatalog: () => void;
   onLogout: () => void;
-  onSubmissionSuccess?: (item: WishlistItem, isOverwrite: boolean) => void;
+  onSubmissionSuccess?: (
+    item: WishlistItem,
+    isOverwrite: boolean,
+    activityEvent?: FamilyActivityEvent
+  ) => void;
   onSaveAndFinishLater?: (participantName: string, syncedToServer: boolean) => void;
   initialEditorAcknowledgment?: 'self' | 'behalf';
 }
@@ -400,7 +408,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
         suppressNextAutosaveRef.current = true;
         setIsSurprise(restored.isSurprise);
         setGiftName(restored.giftName);
-        setUnitPrice(restored.unitPriceInput);
+        setUnitPrice(sanitizeUnitPriceInput(restored.unitPriceInput));
         setQuantity(restored.quantity);
         setSpecifications(restored.specifications);
         setProcurementSource(restored.procurementSource);
@@ -975,16 +983,93 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
     }
   };
 
-  // Handle Unit Price Change
+  // Handle Unit Price Change (strictly rejects non-numeric characters on typing, pasting, or mobile IME)
   const handlePriceChange = (newPrice: string) => {
-    setUnitPrice(newPrice);
-    const valResult = validateUnitPrice(newPrice);
+    const cleaned = isValidPartialPriceInput(newPrice)
+      ? newPrice
+      : sanitizeUnitPriceInput(newPrice);
+
+    // If invalid characters were attempted and sanitization leaves the value unchanged, ignore cleanly
+    if (cleaned === unitPrice && newPrice !== unitPrice) {
+      return;
+    }
+
+    setUnitPrice(cleaned);
+    const valResult = validateUnitPrice(cleaned);
     if (valResult.isValid) {
       if (validationErrors.unitPrice) {
         setValidationErrors((prev) => ({ ...prev, unitPrice: '' }));
       }
-    } else if (touched.unitPrice) {
-      setValidationErrors((prev) => ({ ...prev, unitPrice: valResult.error || 'Please fill this up.' }));
+    } else if (touched.unitPrice || cleaned === '' || cleaned === '0' || Number(cleaned) > FIELD_LIMITS.PRICE_MAX) {
+      setValidationErrors((prev) => ({
+        ...prev,
+        unitPrice: valResult.error || 'Please enter a valid price between ₱1.00 and ₱9,999.99.',
+      }));
+    }
+  };
+
+  // Immediately block invalid printable keys (letters, '-', '+', '₱', spaces, extra decimals, >2 decimals)
+  const handlePriceKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const allowedControlKeys = [
+      'Backspace',
+      'Delete',
+      'Tab',
+      'Enter',
+      'Escape',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      'Home',
+      'End',
+    ];
+    if (allowedControlKeys.includes(e.key) || e.key.length !== 1) return;
+
+    const input = e.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const check = evaluateUnitPriceInsertion(input.value, start, end, e.key);
+    if (!check.allowed) {
+      e.preventDefault();
+    }
+  };
+
+  // Immediately reject pasting any text containing letters, hyphens, currency symbols, or invalid decimals
+  const handlePricePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    const input = e.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const check = evaluateUnitPriceInsertion(input.value, start, end, pasted.trim());
+    if (!check.allowed) {
+      e.preventDefault();
+    }
+  };
+
+  // Block invalid characters coming from mobile keyboards, dictation, or IME before insertion
+  const handlePriceBeforeInput = (e: React.FormEvent<HTMLInputElement>) => {
+    const nativeEvt = e.nativeEvent as InputEvent;
+    if (typeof nativeEvt.data === 'string' && nativeEvt.data.length > 0) {
+      const input = e.currentTarget;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      const check = evaluateUnitPriceInsertion(input.value, start, end, nativeEvt.data);
+      if (!check.allowed) {
+        e.preventDefault();
+      }
+    }
+  };
+
+  // Reject drag-dropping invalid text into the price field
+  const handlePriceDrop = (e: React.DragEvent<HTMLInputElement>) => {
+    const dropped = e.dataTransfer.getData('text');
+    const input = e.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const check = evaluateUnitPriceInsertion(input.value, start, end, dropped.trim());
+    if (!check.allowed) {
+      e.preventDefault();
     }
   };
 
@@ -1358,7 +1443,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       onSaveWishlist(result.item);
       if (onSubmissionSuccess) {
         setIsSubmitting(false);
-        onSubmissionSuccess(result.item, false);
+        onSubmissionSuccess(result.item, false, result.activityEvent);
         return;
       }
       setConfirmedSuccess({
@@ -1499,7 +1584,7 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
       setPendingOverwrite(null);
       if (onSubmissionSuccess) {
         setIsSubmitting(false);
-        onSubmissionSuccess(result.item, true);
+        onSubmissionSuccess(result.item, true, result.activityEvent);
         return;
       }
       setConfirmedSuccess({
@@ -1946,8 +2031,15 @@ export const WishlistForm: React.FC<WishlistFormProps> = ({
                   ref={unitPriceInputRef}
                   type="text"
                   inputMode="decimal"
+                  pattern="[0-9]*[.]?[0-9]{0,2}"
+                  autoComplete="off"
+                  spellCheck={false}
                   disabled={!isNumericFieldsEnabled}
                   value={isSurprise ? '500' : unitPrice}
+                  onKeyDown={handlePriceKeyDown}
+                  onBeforeInput={handlePriceBeforeInput}
+                  onPaste={handlePricePaste}
+                  onDrop={handlePriceDrop}
                   onChange={(e) => handlePriceChange(e.target.value)}
                   onBlur={() => handleBlur('unitPrice')}
                   placeholder="450.00"

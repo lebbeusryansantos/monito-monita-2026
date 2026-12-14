@@ -31,12 +31,20 @@ import {
   WishlistDraftRecord,
 } from '../lib/drafts/wishlistDraft';
 import { formatPhilippineTimestamp } from '../lib/constants/deadline';
-import { deriveFamilyActivityFromParticipants } from '../lib/activity/familyActivity';
+import {
+  DEFAULT_ACTIVITY_LIMIT,
+  FAMILY_ACTIVITY_CHANNEL_NAME,
+  FamilyActivityEvent,
+  createSanitizedActivityEvent,
+  deriveFamilyActivityFromParticipants,
+  mergeFamilyActivityEvents,
+} from '../lib/activity/familyActivity';
 import { FamilyActivityFeed } from './FamilyActivityFeed';
 
 interface HomeClientProps {
   initialParticipants: Participant[];
   initialGroups: FamilyGroup[];
+  initialActivityEvents?: FamilyActivityEvent[];
   dataSource: CatalogDataSource;
   errorMessage?: string;
 }
@@ -44,6 +52,7 @@ interface HomeClientProps {
 export const HomeClient: React.FC<HomeClientProps> = ({
   initialParticipants,
   initialGroups,
+  initialActivityEvents,
   dataSource,
   errorMessage,
 }) => {
@@ -77,11 +86,21 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     syncedToServer: boolean;
   } | null>(null);
 
-  // Compute counts & sanitized public recent activity (latest 5 submissions/edits)
+  // Compute counts & sanitized public recent activity (preserves every confirmed submission & repeated edit)
   const sharedCount = participants.filter((p) => !!p.activeWishlist).length;
+  const [sessionActivityEvents, setSessionActivityEvents] = useState<FamilyActivityEvent[]>(() =>
+    initialActivityEvents && initialActivityEvents.length > 0
+      ? initialActivityEvents
+      : deriveFamilyActivityFromParticipants(initialParticipants, DEFAULT_ACTIVITY_LIMIT)
+  );
   const recentFamilyActivity = useMemo(
-    () => deriveFamilyActivityFromParticipants(participants, 5),
-    [participants]
+    () =>
+      mergeFamilyActivityEvents(
+        sessionActivityEvents,
+        deriveFamilyActivityFromParticipants(participants, DEFAULT_ACTIVITY_LIMIT),
+        DEFAULT_ACTIVITY_LIMIT
+      ),
+    [sessionActivityEvents, participants]
   );
 
   // Guard so URL navigation triggers (e.g. ?tab=submit from /rules) only run once on arrival
@@ -232,13 +251,43 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Validates and confirms save, logs out active editing session,
   // preserves participant identity card, displays clear success notification,
   // and returns participant cleanly to the public catalog.
-  const handleSubmissionSuccess = (item: WishlistItem, isOverwrite: boolean) => {
+  const handleSubmissionSuccess = (
+    item: WishlistItem,
+    isOverwrite: boolean,
+    activityEvent?: FamilyActivityEvent
+  ) => {
     // 1. Update in-memory roster with saved wishlist item
     handleSaveWishlist(item);
 
-    // 2. Identify participant name for notification
+    // 2. Identify participant name for notification & sanitized public activity feed
     const matched = participants.find((p) => p.id === item.participantId);
     const participantName = matched?.name || currentParticipant?.name || 'Participant';
+
+    const confirmedActivity =
+      activityEvent ??
+      createSanitizedActivityEvent({
+        participantName,
+        action: isOverwrite ? 'edited' : 'submitted',
+        occurredAt: isOverwrite
+          ? item.versionEditedAt || item.updatedAt || new Date().toISOString()
+          : item.submittedAt,
+      });
+
+    if (confirmedActivity) {
+      setSessionActivityEvents((prev) =>
+        mergeFamilyActivityEvents([confirmedActivity], prev, DEFAULT_ACTIVITY_LIMIT)
+      );
+      // Broadcast immediately to other open tabs on the same browser
+      if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+        try {
+          const ch = new BroadcastChannel(FAMILY_ACTIVITY_CHANNEL_NAME);
+          ch.postMessage(confirmedActivity);
+          ch.close();
+        } catch {
+          // Ignore BroadcastChannel restriction
+        }
+      }
+    }
 
     // 3. Clear active editing authorization session & temporary acknowledgment (keep participant selection visible)
     setIsAuthorizedToEdit(false);

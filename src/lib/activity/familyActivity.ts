@@ -11,6 +11,8 @@ export interface FamilyActivityEvent {
   participantName: string;
   action: FamilyActivityAction;
   occurredAt: string;
+  /** Optional authoritative edit count (>= 1) when reliable edit history is available. */
+  editNumber?: number;
 }
 
 export interface ActivitySourceRow {
@@ -22,7 +24,15 @@ export interface ActivitySourceRow {
   hasParticipantEditedCol?: boolean;
 }
 
+export interface PersistedActivityRow {
+  participant_name: string;
+  action: string;
+  occurred_at: string;
+  edit_number?: number | null;
+}
+
 export const DEFAULT_ACTIVITY_LIMIT = 5;
+export const FAMILY_ACTIVITY_CHANNEL_NAME = 'monito-monita-family-activity';
 
 function parseTimestampMs(iso: string | null | undefined): number | null {
   if (!iso) return null;
@@ -38,88 +48,155 @@ function slugifyName(name: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/**
- * Resolves a single sanitized public activity event from minimal wishlist timestamp metadata.
- * - Uses `participant_edited_at` when present so organizer-only edits never produce activity.
- * - Returns null for unsubmitted / invalid records.
- */
-function buildActivityFromRow(row: ActivitySourceRow): {
-  key: string;
-  event: FamilyActivityEvent;
-  timestampMs: number;
-} | null {
-  const name = row.participantName?.trim();
-  const submittedMs = parseTimestampMs(row.submittedAt);
-  if (!name || submittedMs === null || !row.submittedAt) {
-    return null;
-  }
-
-  let isEdited = false;
-  let effectiveIso = row.submittedAt;
-  let effectiveMs = submittedMs;
-
-  if (row.hasParticipantEditedCol) {
-    const editedMs = parseTimestampMs(row.participantEditedAt);
-    if (editedMs !== null && row.participantEditedAt) {
-      isEdited = true;
-      effectiveIso = row.participantEditedAt;
-      effectiveMs = editedMs;
-    }
-  } else {
-    const updatedMs = parseTimestampMs(row.updatedAt);
-    if (updatedMs !== null && row.updatedAt && updatedMs - submittedMs > 1000) {
-      isEdited = true;
-      effectiveIso = row.updatedAt;
-      effectiveMs = updatedMs;
-    }
-  }
-
-  const action: FamilyActivityAction = isEdited ? 'edited' : 'submitted';
-  const id = `${slugifyName(name)}:${action}:${effectiveMs}`;
-
-  return {
-    key: row.participantKey || slugifyName(name),
-    event: {
-      id,
-      participantName: name,
-      action,
-      occurredAt: effectiveIso,
-    },
-    timestampMs: effectiveMs,
-  };
+export function buildActivityEventId(
+  participantName: string,
+  action: FamilyActivityAction,
+  occurredAt: string
+): string | null {
+  const name = participantName?.trim();
+  const ms = parseTimestampMs(occurredAt);
+  if (!name || ms === null) return null;
+  return `${slugifyName(name)}:${action}:${ms}`;
 }
 
 /**
- * Derives the latest public family activity events from minimal database rows.
- * Deduplicates per participant (keeping their newest activity), orders newest-first,
- * tie-breaks deterministically by participant name, and caps at `limit` (default 5).
+ * Creates a strictly sanitized FamilyActivityEvent from confirmed server data.
+ */
+export function createSanitizedActivityEvent(params: {
+  participantName: string;
+  action: FamilyActivityAction;
+  occurredAt: string;
+  editNumber?: number | null;
+}): FamilyActivityEvent | null {
+  const name = params.participantName?.trim();
+  const id = buildActivityEventId(name, params.action, params.occurredAt);
+  if (!name || !id) return null;
+
+  const event: FamilyActivityEvent = {
+    id,
+    participantName: name,
+    action: params.action === 'edited' ? 'edited' : 'submitted',
+    occurredAt: params.occurredAt,
+  };
+
+  if (
+    event.action === 'edited' &&
+    typeof params.editNumber === 'number' &&
+    Number.isInteger(params.editNumber) &&
+    params.editNumber >= 1
+  ) {
+    event.editNumber = params.editNumber;
+  }
+
+  return event;
+}
+
+/**
+ * Projects persisted rows from `public.family_activity_events` into sanitized events.
+ * Preserves EVERY successful submission and EVERY repeated edit as its own distinct event.
+ */
+export function normalizePersistedActivityRows(
+  rows: readonly PersistedActivityRow[],
+  limit: number = DEFAULT_ACTIVITY_LIMIT
+): FamilyActivityEvent[] {
+  const byEventId = new Map<string, { event: FamilyActivityEvent; ms: number }>();
+
+  for (const row of rows) {
+    if (row.action !== 'submitted' && row.action !== 'edited') continue;
+    const ms = parseTimestampMs(row.occurred_at);
+    if (ms === null) continue;
+
+    const event = createSanitizedActivityEvent({
+      participantName: row.participant_name,
+      action: row.action,
+      occurredAt: row.occurred_at,
+      editNumber: row.edit_number,
+    });
+    if (!event) continue;
+
+    const existing = byEventId.get(event.id);
+    if (!existing || (event.editNumber && !existing.event.editNumber)) {
+      byEventId.set(event.id, { event, ms });
+    }
+  }
+
+  return Array.from(byEventId.values())
+    .sort((a, b) => {
+      if (b.ms !== a.ms) return b.ms - a.ms;
+      const nameCmp = a.event.participantName.localeCompare(b.event.participantName, 'en', {
+        sensitivity: 'base',
+      });
+      if (nameCmp !== 0) return nameCmp;
+      return (b.event.editNumber ?? 0) - (a.event.editNumber ?? 0);
+    })
+    .slice(0, Math.max(0, limit))
+    .map((entry) => entry.event);
+}
+
+/**
+ * Fallback derivation from `public_catalog_view` + `wishlists` timestamps when
+ * `family_activity_events` migration has not yet been applied.
+ *
+ * IMPORTANT: Emits BOTH the original submission event AND the participant-edit event
+ * as separate events (never collapsing a participant's submission and edit into one).
+ * Omits `editNumber` in fallback mode since multi-edit history is not stored in `wishlists`.
  */
 export function deriveFamilyActivityFromRows(
   rows: readonly ActivitySourceRow[],
   limit: number = DEFAULT_ACTIVITY_LIMIT
 ): FamilyActivityEvent[] {
-  const latestByParticipant = new Map<
-    string,
-    { event: FamilyActivityEvent; timestampMs: number }
-  >();
+  const byEventId = new Map<string, { event: FamilyActivityEvent; ms: number }>();
 
   for (const row of rows) {
-    const built = buildActivityFromRow(row);
-    if (!built) continue;
+    const name = row.participantName?.trim();
+    const submittedMs = parseTimestampMs(row.submittedAt);
+    if (!name || submittedMs === null || !row.submittedAt) continue;
 
-    const existing = latestByParticipant.get(built.key);
-    if (!existing || built.timestampMs > existing.timestampMs) {
-      latestByParticipant.set(built.key, {
-        event: built.event,
-        timestampMs: built.timestampMs,
+    // 1. Original submission event
+    const subEvent = createSanitizedActivityEvent({
+      participantName: name,
+      action: 'submitted',
+      occurredAt: row.submittedAt,
+    });
+    if (subEvent) {
+      byEventId.set(subEvent.id, { event: subEvent, ms: submittedMs });
+    }
+
+    // 2. Confirmed participant edit event (immune to organizer notes when participant_edited_at exists)
+    let editIso: string | null = null;
+    let editMs: number | null = null;
+
+    if (row.hasParticipantEditedCol) {
+      const parsedEditMs = parseTimestampMs(row.participantEditedAt);
+      if (parsedEditMs !== null && row.participantEditedAt) {
+        editIso = row.participantEditedAt;
+        editMs = parsedEditMs;
+      }
+    } else {
+      const parsedUpdatedMs = parseTimestampMs(row.updatedAt);
+      if (parsedUpdatedMs !== null && row.updatedAt && parsedUpdatedMs - submittedMs > 1000) {
+        editIso = row.updatedAt;
+        editMs = parsedUpdatedMs;
+      }
+    }
+
+    if (editIso && editMs !== null) {
+      const editEvent = createSanitizedActivityEvent({
+        participantName: name,
+        action: 'edited',
+        occurredAt: editIso,
       });
+      if (editEvent) {
+        byEventId.set(editEvent.id, { event: editEvent, ms: editMs });
+      }
     }
   }
 
-  return Array.from(latestByParticipant.values())
+  return Array.from(byEventId.values())
     .sort((a, b) => {
-      if (b.timestampMs !== a.timestampMs) {
-        return b.timestampMs - a.timestampMs;
+      if (b.ms !== a.ms) return b.ms - a.ms;
+      if (a.event.action !== b.event.action) {
+        return a.event.action === 'edited' ? -1 : 1;
       }
       return a.event.participantName.localeCompare(b.event.participantName, 'en', {
         sensitivity: 'base',
@@ -130,8 +207,8 @@ export function deriveFamilyActivityFromRows(
 }
 
 /**
- * Derives the latest public family activity events from loaded Participant records.
- * Strictly ignores unsubmitted participants, drafts, gift details, prices, and private notes.
+ * Derives public family activity events from loaded Participant records.
+ * Strictly ignores unsubmitted participants, drafts, rejected/failed entries, gift details, and private notes.
  */
 export function deriveFamilyActivityFromParticipants(
   participants: readonly Participant[],
@@ -164,41 +241,46 @@ export function deriveFamilyActivityFromParticipants(
 }
 
 /**
- * Merges two activity lists (e.g. initial/local state + live polled response),
- * deduplicating by participant name (keeping newest event) and event ID.
+ * Merges activity event lists (e.g., SSR initial events + same-session confirmed events + live polled events).
+ *
+ * IMPORTANT: Deduplicates STRICTLY by exact event key (`name:action:timestampMs`), NEVER by participant name,
+ * so repeated edits by the same participant (e.g., Almer's 1st edit and 2nd edit) remain separate entries!
  */
 export function mergeFamilyActivityEvents(
   primary: readonly FamilyActivityEvent[],
   secondary: readonly FamilyActivityEvent[],
   limit: number = DEFAULT_ACTIVITY_LIMIT
 ): FamilyActivityEvent[] {
-  const byName = new Map<string, { event: FamilyActivityEvent; ms: number }>();
+  const byEventId = new Map<string, { event: FamilyActivityEvent; ms: number }>();
 
   for (const evt of [...primary, ...secondary]) {
-    const name = evt.participantName?.trim();
     const ms = parseTimestampMs(evt.occurredAt);
-    if (!name || ms === null) continue;
-    const key = slugifyName(name);
-    const existing = byName.get(key);
-    if (!existing || ms > existing.ms) {
-      byName.set(key, {
-        event: {
-          id: `${key}:${evt.action}:${ms}`,
-          participantName: name,
-          action: evt.action === 'edited' ? 'edited' : 'submitted',
-          occurredAt: evt.occurredAt,
-        },
-        ms,
-      });
+    if (ms === null) continue;
+    const sanitized = createSanitizedActivityEvent({
+      participantName: evt.participantName,
+      action: evt.action,
+      occurredAt: evt.occurredAt,
+      editNumber: evt.editNumber,
+    });
+    if (!sanitized) continue;
+
+    const existing = byEventId.get(sanitized.id);
+    if (!existing || (sanitized.editNumber && !existing.event.editNumber)) {
+      byEventId.set(sanitized.id, { event: sanitized, ms });
     }
   }
 
-  return Array.from(byName.values())
+  return Array.from(byEventId.values())
     .sort((a, b) => {
       if (b.ms !== a.ms) return b.ms - a.ms;
-      return a.event.participantName.localeCompare(b.event.participantName, 'en', {
+      if (a.event.action !== b.event.action) {
+        return a.event.action === 'edited' ? -1 : 1;
+      }
+      const nameCmp = a.event.participantName.localeCompare(b.event.participantName, 'en', {
         sensitivity: 'base',
       });
+      if (nameCmp !== 0) return nameCmp;
+      return (b.event.editNumber ?? 0) - (a.event.editNumber ?? 0);
     })
     .slice(0, Math.max(0, limit))
     .map((entry) => entry.event);
@@ -259,5 +341,12 @@ export function formatRelativeActivityTime(iso: string, nowMs: number = Date.now
 }
 
 export function getActivityActionDescription(action: FamilyActivityAction): string {
-  return action === 'edited' ? 'updated a wishlist' : 'submitted a wishlist';
+  return action === 'edited' ? 'edited a wishlist' : 'submitted a wishlist';
+}
+
+export function formatEditCountBadge(editNumber?: number): string | null {
+  if (typeof editNumber !== 'number' || !Number.isInteger(editNumber) || editNumber < 1) {
+    return null;
+  }
+  return `Edit #${editNumber}`;
 }

@@ -8,6 +8,10 @@ import { isSubmissionLate } from '../../lib/constants/deadline';
 import { FAMILY_GROUPS } from '../../data/mockData';
 import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
 import {
+  createSanitizedActivityEvent,
+  FamilyActivityEvent,
+} from '../../lib/activity/familyActivity';
+import {
   setEditorAcknowledgment,
   getEditorAcknowledgment,
   StoredAcknowledgment,
@@ -144,6 +148,7 @@ export type SubmitWishlistResult =
       item: WishlistItem;
       isOverwrite: boolean;
       message: string;
+      activityEvent?: FamilyActivityEvent;
     }
   | {
       success: false;
@@ -765,6 +770,26 @@ export async function submitWishlistAction(
         // Ignore if draft does not exist or migration is pending
       }
 
+      // Record strictly public-safe submission activity event after confirmed DB insert (non-blocking)
+      try {
+        await client.from('family_activity_events').insert({
+          participant_id: sanitized.participantId,
+          participant_name: authoritativeParticipant.name,
+          action: 'submitted',
+          occurred_at: insertedRecord.submitted_at,
+          edit_number: 0,
+        });
+      } catch {
+        // Non-blocking if activity events migration has not yet been applied
+      }
+
+      const submissionActivityEvent =
+        createSanitizedActivityEvent({
+          participantName: authoritativeParticipant.name,
+          action: 'submitted',
+          occurredAt: insertedRecord.submitted_at,
+        }) ?? undefined;
+
       revalidatePath('/');
 
       // Trigger non-blocking ADD email notification strictly after confirmed DB insert
@@ -804,6 +829,7 @@ export async function submitWishlistAction(
         },
         isOverwrite: false,
         message: 'Your wishlist was successfully saved to the database and is live in the catalog!',
+        activityEvent: submissionActivityEvent,
       };
     }
 
@@ -1049,6 +1075,40 @@ export async function submitWishlistAction(
     const returnedEditedAt =
       updatedRecord.participant_edited_at ?? nextEditTimestamp;
 
+    // Record strictly public-safe edit activity event with authoritative per-participant edit count (non-blocking)
+    let recordedEditNumber: number | undefined = undefined;
+    try {
+      const { count: priorEditCount, error: countError } = await client
+        .from('family_activity_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('participant_id', sanitized.participantId)
+        .eq('action', 'edited');
+
+      if (!countError) {
+        const nextEditNumber = (priorEditCount ?? 0) + 1;
+        const { error: actInsertError } = await client.from('family_activity_events').insert({
+          participant_id: sanitized.participantId,
+          participant_name: authoritativeParticipant.name,
+          action: 'edited',
+          occurred_at: returnedEditedAt,
+          edit_number: nextEditNumber,
+        });
+        if (!actInsertError) {
+          recordedEditNumber = nextEditNumber;
+        }
+      }
+    } catch {
+      // Non-blocking if activity events migration has not yet been applied
+    }
+
+    const editActivityEvent =
+      createSanitizedActivityEvent({
+        participantName: authoritativeParticipant.name,
+        action: 'edited',
+        occurredAt: returnedEditedAt,
+        editNumber: recordedEditNumber,
+      }) ?? undefined;
+
     // Trigger non-blocking EDIT email notification strictly after confirmed DB update
     scheduleWishlistNotification({
       action: 'EDITED',
@@ -1088,6 +1148,7 @@ export async function submitWishlistAction(
       },
       isOverwrite: true,
       message: 'Your wishlist was successfully updated and saved to the database!',
+      activityEvent: editActivityEvent,
     };
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);

@@ -79,12 +79,84 @@ export function validateTextField(
 }
 
 /**
+ * Strict partial input pattern for peso unit prices while typing:
+ * - Digits 0-9 only
+ * - Optional single decimal point with up to 2 decimal places
+ * - Rejects letters, hyphens, plus signs, currency symbols, spaces, commas, and scientific notation
+ */
+const VALID_PARTIAL_PRICE_REGEX = /^\d*(\.\d{0,2})?$/;
+
+/**
+ * Returns true if the candidate price string contains only valid numeric characters
+ * (digits 0-9, at most one decimal point, and at most 2 decimal places).
+ */
+export function isValidPartialPriceInput(value: string): boolean {
+  return VALID_PARTIAL_PRICE_REGEX.test(value);
+}
+
+/**
+ * Sanitizes an arbitrary string (e.g. from mobile autofill or legacy draft storage)
+ * down to strictly numeric characters with at most one decimal point and 2 decimal places.
+ */
+export function sanitizeUnitPriceInput(raw: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  let result = '';
+  let seenDecimal = false;
+  let decimalDigits = 0;
+
+  for (const ch of raw) {
+    if (ch >= '0' && ch <= '9') {
+      if (seenDecimal) {
+        if (decimalDigits < 2) {
+          result += ch;
+          decimalDigits += 1;
+        }
+      } else {
+        result += ch;
+      }
+    } else if (ch === '.' && !seenDecimal) {
+      seenDecimal = true;
+      result += '.';
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Evaluates whether inserting `insertedText` (from typing, pasting, or beforeinput)
+ * into `currentValue` across `[selectionStart, selectionEnd]` produces a strictly valid
+ * numeric price input. Rejects any insertion containing letters, signs, symbols, or >2 decimals.
+ */
+export function evaluateUnitPriceInsertion(
+  currentValue: string,
+  selectionStart: number,
+  selectionEnd: number,
+  insertedText: string
+): { allowed: boolean; nextValue: string } {
+  // Reject any pasted/typed chunk containing anything outside [0-9.]
+  if (!/^[0-9.]+$/.test(insertedText)) {
+    return { allowed: false, nextValue: currentValue };
+  }
+
+  const start = Math.max(0, Math.min(selectionStart, currentValue.length));
+  const end = Math.max(start, Math.min(selectionEnd, currentValue.length));
+  const candidate = currentValue.slice(0, start) + insertedText + currentValue.slice(end);
+
+  if (!VALID_PARTIAL_PRICE_REGEX.test(candidate)) {
+    return { allowed: false, nextValue: currentValue };
+  }
+
+  return { allowed: true, nextValue: candidate };
+}
+
+/**
  * Validates unit price according to Phase 12 fiscal rules:
  * - Minimum: 1
  * - Maximum: 9,999.99
  * - At most 2 decimal places
  * - At most 4 digits before decimal
- * - Rejects 0, negative, NaN, infinity, empty
+ * - Rejects 0, negative, NaN, infinity, empty, letters, signs, and currency symbols
  */
 export function validateUnitPrice(value: number | string | undefined | null): {
   isValid: boolean;
@@ -92,17 +164,29 @@ export function validateUnitPrice(value: number | string | undefined | null): {
   parsedNumber: number;
 } {
   if (value === '' || value === null || value === undefined) {
-    return { isValid: false, error: 'Please fill this up.', parsedNumber: 0 };
+    return { isValid: false, error: 'Please enter a valid price between ₱1.00 and ₱9,999.99.', parsedNumber: 0 };
+  }
+
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    return { isValid: false, error: 'Unit price must be a valid positive number.', parsedNumber: 0 };
+  }
+
+  if (typeof value === 'number' && (!Number.isFinite(value) || value < 0)) {
+    return {
+      isValid: false,
+      error: value < 0 ? 'Unit price must be at least ₱1.00.' : 'Please enter a valid price amount.',
+      parsedNumber: 0,
+    };
   }
 
   const str = String(value).trim();
   if (!str) {
-    return { isValid: false, error: 'Please fill this up.', parsedNumber: 0 };
+    return { isValid: false, error: 'Please enter a valid price between ₱1.00 and ₱9,999.99.', parsedNumber: 0 };
   }
 
-  // Reject scientific notation, negative signs, non-numeric formats
+  // Reject scientific notation, negative signs, plus signs, currency symbols, letters, and trailing/leading-only dots
   if (!/^\d+(\.\d+)?$/.test(str)) {
-    return { isValid: false, error: 'Unit price must be a valid positive number.', parsedNumber: 0 };
+    return { isValid: false, error: 'Unit price must be a valid positive number (digits and optional decimal only).', parsedNumber: 0 };
   }
 
   const parts = str.split('.');
