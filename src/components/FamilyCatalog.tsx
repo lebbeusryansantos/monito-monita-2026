@@ -486,14 +486,23 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                 </div>
 
                 {/* Direct Action for this participant (Features 1 & 2: opens confirmation modal) */}
-                <button
-                  type="button"
-                  onClick={() => handleTriggerConfirmation(p)}
-                  className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/60 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center"
-                >
-                  <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-                  <span className="truncate max-w-[240px]">Are you {p.name}? Submit here &rarr;</span>
-                </button>
+                <div className="pt-3 border-t border-stone-100 flex flex-col gap-2">
+                  <p className="text-xs font-medium text-stone-600 text-center leading-snug">
+                    Are you <span className="font-semibold text-stone-800">{p.name}</span>?
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerConfirmation(p)}
+                    aria-label={`Submit wishlist for ${p.name}`}
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-[#FAF7F2] hover:bg-amber-100/75 active:bg-amber-100 text-stone-900 hover:text-amber-950 rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center shadow-2xs select-none [-webkit-user-select:none] [-webkit-touch-callout:none] touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
+                  >
+                    <Gift
+                      className="w-4 h-4 text-[#0f4c3a] shrink-0 pointer-events-none select-none"
+                      aria-hidden="true"
+                    />
+                    <span className="pointer-events-none select-none leading-tight">Submit My Wishlist</span>
+                  </button>
+                </div>
               </div>
             );
           })}

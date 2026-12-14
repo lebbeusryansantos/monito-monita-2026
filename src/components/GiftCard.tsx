@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Tag, Sparkles, Check, ChevronRight, Edit3, Clock } from 'lucide-react';
+import { Tag, Sparkles, Check, ChevronRight, Edit3 } from 'lucide-react';
 import { Participant, WishlistItem } from '../types';
 
 interface GiftCardProps {
@@ -18,14 +18,22 @@ export const GiftCard: React.FC<GiftCardProps> = ({
   onEditWishlist,
 }) => {
   const hasExcess = item.excess > 0;
-  const isLate = Boolean(item.isLate);
 
   return (
-    <div
-      onClick={onClick}
-      className="group relative bg-white rounded-2xl border border-[#e8e2d8] shadow-xs hover:shadow-xl transition-all duration-200 overflow-hidden cursor-pointer flex flex-col justify-between hover:-translate-y-1 hover:border-amber-300"
-    >
-      <div>
+    <div className="relative bg-white rounded-2xl border border-[#e8e2d8] shadow-xs hover:shadow-xl transition-all duration-200 overflow-hidden flex flex-col justify-between md:hover:-translate-y-1 hover:border-amber-300">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onClick();
+          }
+        }}
+        aria-label={`View wishlist details for ${participant.name}: ${item.giftName}`}
+        className="group cursor-pointer flex-1 flex flex-col focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f4c3a] [-webkit-tap-highlight-color:transparent]"
+      >
         {/* Top Banner / Image Section */}
         <div className="relative h-48 w-full bg-stone-100 overflow-hidden">
           {item.imageUrl ? (
@@ -71,7 +79,7 @@ export const GiftCard: React.FC<GiftCardProps> = ({
         </div>
 
         {/* Card Body */}
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
           <div>
             {/* Gift Name */}
             <h3 className="font-bold text-stone-900 text-base line-clamp-2 leading-snug group-hover:text-[#991b1b] transition-colors">
@@ -146,19 +154,23 @@ export const GiftCard: React.FC<GiftCardProps> = ({
         </div>
       </div>
 
-      {/* Immediate Edit Button Shortcut (Feature 2) */}
+      {/* Separated Identity Prompt & Action Button */}
       {onEditWishlist && (
-        <div className="p-3 pt-0 border-t border-stone-100">
+        <div className="px-4 pt-3 pb-4 border-t border-stone-100 bg-[#FDFBF7] flex flex-col gap-2">
+          <p className="text-xs font-medium text-stone-600 text-center leading-snug">
+            Is this your wishlist, <span className="font-semibold text-stone-800">{participant.name}</span>?
+          </p>
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEditWishlist(participant);
-            }}
-            className="w-full py-2.5 px-3 bg-[#FAF7F2] hover:bg-amber-100/70 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center shadow-2xs active:scale-[0.99]"
+            onClick={() => onEditWishlist(participant)}
+            aria-label={`Edit wishlist for ${participant.name}`}
+            className="w-full min-h-[44px] py-2.5 px-4 bg-[#FAF7F2] hover:bg-amber-100/75 active:bg-amber-100 text-stone-900 hover:text-amber-950 rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center shadow-2xs select-none [-webkit-user-select:none] [-webkit-touch-callout:none] touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
           >
-            <Edit3 className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-            <span className="truncate">Are you {participant.name}? Edit your wishlist here</span>
+            <Edit3
+              className="w-4 h-4 text-[#0f4c3a] shrink-0 pointer-events-none select-none"
+              aria-hidden="true"
+            />
+            <span className="pointer-events-none select-none leading-tight">Edit My Wishlist</span>
           </button>
         </div>
       )}
