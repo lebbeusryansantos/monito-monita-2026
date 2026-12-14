@@ -105,6 +105,70 @@ export const CHANGELOG_CATEGORY_META: Record<
  */
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: '2026-12-14-wishlist-card-action-button-fix',
+    dateLabel: 'December 14, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Improved Wishlist Card Action Buttons & Mobile Tap Reliability',
+    summary:
+      'Separated the identity confirmation text from the action button on participant wishlist cards and fixed mobile tap issues so every part of the button activates cleanly without accidental text selection or truncation.',
+    changes: [
+      {
+        category: 'changed',
+        title: 'Separated Identity Prompt and Action Button',
+        description:
+          'Moved the identity confirmation question above the button so submitted wishlist cards clearly display "Is this your wishlist, [Name]?" followed by "Edit My Wishlist", and unsubmitted cards display "Are you [Name]?" followed by "Submit My Wishlist".',
+      },
+      {
+        category: 'fixed',
+        title: 'Mobile Tap Activation & Accidental Text Highlighting',
+        description:
+          'Fixed a mobile issue where tapping the wishlist card button could highlight the text in blue instead of activating the button, and separated the card-detail tap area from the footer action area so taps always trigger the intended control.',
+      },
+      {
+        category: 'improved',
+        title: 'Full-Button Click Area, Sizing & Readability',
+        description:
+          'Made the entire button surface—text, icon, and surrounding padding—consistently tappable with a comfortable touch height, non-selectable interactive labels, and clear text that does not awkwardly truncate on phones, tablets, or desktops.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-14-simplified-homepage-and-navigation',
+    dateLabel: 'December 14, 2026',
+    monthGroup: 'December 2026',
+    dateStatus: 'released',
+    title: 'Simplified Public Homepage & Streamlined Navigation',
+    summary:
+      'Replaced the information-heavy landing view with a welcoming two-card homepage and a cleaner upper navigation bar so family members of all ages can immediately submit or edit a wishlist or browse all family wishlists.',
+    changes: [
+      {
+        category: 'changed',
+        title: 'Welcoming Two-Card Homepage',
+        description:
+          'Introduced a clean starting page centered on two prominent, fully clickable rectangular cards—SUBMIT / EDIT WISHLIST and VIEW WISHLISTS—that sit side by side on desktop and tablet screens and stack neatly on mobile phones.',
+      },
+      {
+        category: 'improved',
+        title: 'Guided Name Selection & Post-Submit Homepage Return',
+        description:
+          'Clicking SUBMIT / EDIT WISHLIST opens a simple participant dropdown grouped by family with a live status preview for new or existing wishlists, and saving or updating a wishlist returns participants to the homepage with a clear confirmation banner.',
+      },
+      {
+        category: 'improved',
+        title: 'Streamlined Upper Navigation Bar',
+        description:
+          'Simplified the sticky upper navigation bar to keep essential destinations (Home, Rulebook, and Organizer) easy to reach without crowding the header, while keeping catalog browsing, wishlist submission, and Updates & Change History accessible.',
+      },
+      {
+        category: 'improved',
+        title: 'Preserved Catalog Visibility, Drafts & Exchange Rules',
+        description:
+          'Retained all existing catalog viewing modes (Grid, List, and Table), filters, visibility of missing and late submissions, automatic draft saving and recovery, ₱500 budget calculations, and identity confirmation workflows.',
+      },
+    ],
+  },
+  {
     id: '2026-12-12-christmas-tracker-operational-hardening',
     dateLabel: 'December 12, 2026',
     monthGroup: 'December 2026',
