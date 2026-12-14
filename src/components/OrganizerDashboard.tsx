@@ -31,6 +31,8 @@ import {
   Plus,
   SlidersHorizontal,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Participant } from '../types';
 import {
@@ -47,12 +49,15 @@ import {
   DEFAULT_ROSTER_FILTERS,
   OrganizerRosterFilters,
   OrganizerRosterSort,
+  OrganizerSortableColumn,
   OrganizerStatusFilter,
   ROSTER_SORT_OPTIONS,
   ROSTER_STATUS_OPTIONS,
   filterAndSortOrganizerRoster,
   getActiveRosterFilterChips,
+  getColumnSortDirection,
   getEffectiveEditedAt,
+  getNextSortForColumn,
   getRosterFilterValidationHint,
   hasActiveRosterControls,
 } from '../lib/organizer/rosterFilter';
@@ -89,6 +94,71 @@ const TrackerShortcutLabel: React.FC<{ isNavigating: boolean }> = ({ isNavigatin
       )}
       <span>{busy ? 'Opening Tracker...' : 'Christmas Day Gift Tracker →'}</span>
     </>
+  );
+};
+
+interface SortableHeaderCellProps {
+  column: OrganizerSortableColumn;
+  label: string;
+  align?: 'left' | 'right';
+  sortBy: OrganizerRosterSort;
+  onSort: (column: OrganizerSortableColumn) => void;
+}
+
+const SortableHeaderCell: React.FC<SortableHeaderCellProps> = ({
+  column,
+  label,
+  align = 'left',
+  sortBy,
+  onSort,
+}) => {
+  const direction = getColumnSortDirection(column, sortBy);
+  const ariaSort: 'ascending' | 'descending' | 'none' =
+    direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none';
+  const nextSort = getNextSortForColumn(column, sortBy);
+  const nextSortLabel =
+    ROSTER_SORT_OPTIONS.find((opt) => opt.value === nextSort)?.label || label;
+
+  return (
+    <th
+      scope="col"
+      aria-sort={ariaSort}
+      className={`py-2.5 px-3.5 text-[11px] whitespace-nowrap align-middle ${
+        align === 'right' ? 'text-right' : 'text-left'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        title={`Click to sort — ${nextSortLabel}`}
+        aria-label={`Sort by ${label}: ${nextSortLabel}`}
+        className={`group inline-flex items-center gap-1 py-1 px-1 -mx-1 rounded-md uppercase tracking-wider font-bold text-[11px] transition-colors cursor-pointer select-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]/40 ${
+          align === 'right' ? 'justify-end' : 'justify-start'
+        } ${
+          direction
+            ? 'text-[#0f4c3a] hover:text-[#092f24]'
+            : 'text-stone-600 hover:text-stone-900'
+        }`}
+      >
+        <span className="pointer-events-none">{label}</span>
+        {direction === 'asc' ? (
+          <ArrowUp
+            className="w-3 h-3 text-[#0f4c3a] shrink-0 pointer-events-none"
+            aria-hidden="true"
+          />
+        ) : direction === 'desc' ? (
+          <ArrowDown
+            className="w-3 h-3 text-[#0f4c3a] shrink-0 pointer-events-none"
+            aria-hidden="true"
+          />
+        ) : (
+          <ArrowUpDown
+            className="w-3 h-3 text-stone-400 group-hover:text-stone-600 shrink-0 pointer-events-none transition-colors"
+            aria-hidden="true"
+          />
+        )}
+      </button>
+    </th>
   );
 };
 
@@ -974,6 +1044,10 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
     setRosterSortBy('default');
   };
 
+  const handleToggleColumnSort = (column: OrganizerSortableColumn) => {
+    setRosterSortBy((prev) => getNextSortForColumn(column, prev));
+  };
+
   const handleRemoveRosterFilterChip = (key: ActiveRosterFilterChip['key']) => {
     if (key === 'sortBy') {
       setRosterSortBy('default');
@@ -1436,7 +1510,7 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   id="organizer-roster-sort"
                   value={rosterSortBy}
                   onChange={(e) => setRosterSortBy(e.target.value as OrganizerRosterSort)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
+                  className="w-full min-h-[40px] md:min-h-0 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white text-stone-800 font-medium cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-[#0f4c3a]"
                 >
                   {ROSTER_SORT_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1838,16 +1912,16 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
 
           {/* Desktop & Tablet Table (>= md) — Controlled horizontal scroll inside container */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[1160px] text-left text-xs border-collapse">
+            <table className="w-full min-w-[1185px] text-left text-xs border-collapse">
               <colgroup>
                 <col className="w-[44px]" />
                 <col className="w-[118px]" />
                 <col className="w-[162px]" />
                 <col className="w-[215px]" />
                 <col className="w-[82px]" />
-                <col className="w-[88px]" />
-                <col className="w-[96px]" />
-                <col className="w-[225px]" />
+                <col className="w-[92px]" />
+                <col className="w-[100px]" />
+                <col className="w-[242px]" />
                 <col className="w-[235px]" />
               </colgroup>
               <thead className="bg-[#FAF7F2] text-stone-600 font-bold uppercase tracking-wider border-b border-stone-200">
@@ -1855,27 +1929,47 @@ export const OrganizerDashboard: React.FC<OrganizerDashboardProps> = ({
                   <th scope="col" className="py-3 px-3 text-center text-[11px] whitespace-nowrap align-middle">
                     #
                   </th>
-                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
-                    Name
-                  </th>
-                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
-                    Family Group
-                  </th>
-                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
-                    Desired Gift Item
-                  </th>
+                  <SortableHeaderCell
+                    column="name"
+                    label="Name"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
+                  <SortableHeaderCell
+                    column="group"
+                    label="Family Group"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
+                  <SortableHeaderCell
+                    column="gift"
+                    label="Desired Gift Item"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
                   <th scope="col" className="py-3 px-3 text-center text-[11px] whitespace-nowrap align-middle">
                     Picture
                   </th>
-                  <th scope="col" className="py-3 px-3.5 text-right text-[11px] whitespace-nowrap align-middle">
-                    Cost
-                  </th>
-                  <th scope="col" className="py-3 px-3.5 text-right text-[11px] whitespace-nowrap align-middle">
-                    Excess
-                  </th>
-                  <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
-                    Submission Status &amp; Timing
-                  </th>
+                  <SortableHeaderCell
+                    column="cost"
+                    label="Cost"
+                    align="right"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
+                  <SortableHeaderCell
+                    column="excess"
+                    label="Excess"
+                    align="right"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
+                  <SortableHeaderCell
+                    column="submission"
+                    label="Submission Status & Timing"
+                    sortBy={rosterSortBy}
+                    onSort={handleToggleColumnSort}
+                  />
                   <th scope="col" className="py-3 px-3.5 text-left text-[11px] whitespace-nowrap align-middle">
                     Organizer Note / Action
                   </th>

@@ -12,12 +12,30 @@ export type OrganizerRosterSort =
   | 'default'
   | 'submitted_desc'
   | 'submitted_asc'
+  | 'status_asc'
+  | 'status_desc'
   | 'price_desc'
   | 'price_asc'
+  | 'excess_asc'
+  | 'excess_desc'
   | 'name_asc'
   | 'name_desc'
+  | 'group_asc'
+  | 'group_desc'
+  | 'gift_asc'
+  | 'gift_desc'
   | 'edited_desc'
   | 'edited_asc';
+
+export type OrganizerSortableColumn =
+  | 'name'
+  | 'group'
+  | 'gift'
+  | 'cost'
+  | 'excess'
+  | 'submission';
+
+export type ColumnSortDirection = 'asc' | 'desc' | null;
 
 export interface OrganizerRosterFilters {
   searchQuery: string;
@@ -69,15 +87,92 @@ export const ROSTER_SORT_OPTIONS: ReadonlyArray<{
   label: string;
 }> = [
   { value: 'default', label: 'Default Roster Order (Family Group)' },
-  { value: 'submitted_desc', label: 'Newest submission first' },
-  { value: 'submitted_asc', label: 'Oldest submission first' },
-  { value: 'price_desc', label: 'Gift price: highest to lowest' },
-  { value: 'price_asc', label: 'Gift price: lowest to highest' },
-  { value: 'name_asc', label: 'Participant name: A–Z' },
-  { value: 'name_desc', label: 'Participant name: Z–A' },
+  { value: 'submitted_desc', label: 'Submission: newest first' },
+  { value: 'submitted_asc', label: 'Submission: oldest first' },
+  { value: 'status_asc', label: 'Submission status: Missing & Late first' },
+  { value: 'status_desc', label: 'Submission status: On-time Original first' },
+  { value: 'name_asc', label: 'Name: A–Z' },
+  { value: 'name_desc', label: 'Name: Z–A' },
+  { value: 'group_asc', label: 'Family group: A–Z' },
+  { value: 'group_desc', label: 'Family group: Z–A' },
+  { value: 'gift_asc', label: 'Desired gift item: A–Z' },
+  { value: 'gift_desc', label: 'Desired gift item: Z–A' },
+  { value: 'price_asc', label: 'Cost: lowest to highest' },
+  { value: 'price_desc', label: 'Cost: highest to lowest' },
+  { value: 'excess_asc', label: 'Excess: lowest to highest' },
+  { value: 'excess_desc', label: 'Excess: highest to lowest' },
   { value: 'edited_desc', label: 'Recently edited' },
   { value: 'edited_asc', label: 'Least recently edited' },
 ];
+
+/**
+ * Returns the active sort direction ('asc' | 'desc' | null) for an interactive table column header.
+ */
+export function getColumnSortDirection(
+  column: OrganizerSortableColumn,
+  sortBy: OrganizerRosterSort
+): ColumnSortDirection {
+  switch (column) {
+    case 'name':
+      if (sortBy === 'name_asc') return 'asc';
+      if (sortBy === 'name_desc') return 'desc';
+      return null;
+    case 'group':
+      if (sortBy === 'group_asc') return 'asc';
+      if (sortBy === 'group_desc') return 'desc';
+      return null;
+    case 'gift':
+      if (sortBy === 'gift_asc') return 'asc';
+      if (sortBy === 'gift_desc') return 'desc';
+      return null;
+    case 'cost':
+      if (sortBy === 'price_asc') return 'asc';
+      if (sortBy === 'price_desc') return 'desc';
+      return null;
+    case 'excess':
+      if (sortBy === 'excess_asc') return 'asc';
+      if (sortBy === 'excess_desc') return 'desc';
+      return null;
+    case 'submission':
+      if (sortBy === 'submitted_asc' || sortBy === 'edited_asc' || sortBy === 'status_asc') {
+        return 'asc';
+      }
+      if (sortBy === 'submitted_desc' || sortBy === 'edited_desc' || sortBy === 'status_desc') {
+        return 'desc';
+      }
+      return null;
+  }
+}
+
+/**
+ * Computes the next sort state when an organizer clicks a sortable table column header.
+ * Clicking the active column reverses its direction; clicking another column activates that column.
+ */
+export function getNextSortForColumn(
+  column: OrganizerSortableColumn,
+  currentSort: OrganizerRosterSort
+): OrganizerRosterSort {
+  switch (column) {
+    case 'name':
+      return currentSort === 'name_asc' ? 'name_desc' : 'name_asc';
+    case 'group':
+      return currentSort === 'group_asc' ? 'group_desc' : 'group_asc';
+    case 'gift':
+      return currentSort === 'gift_asc' ? 'gift_desc' : 'gift_asc';
+    case 'cost':
+      return currentSort === 'price_asc' ? 'price_desc' : 'price_asc';
+    case 'excess':
+      return currentSort === 'excess_asc' ? 'excess_desc' : 'excess_asc';
+    case 'submission':
+      if (currentSort === 'submitted_desc') return 'submitted_asc';
+      if (currentSort === 'submitted_asc') return 'submitted_desc';
+      if (currentSort === 'edited_desc') return 'edited_asc';
+      if (currentSort === 'edited_asc') return 'edited_desc';
+      if (currentSort === 'status_asc') return 'status_desc';
+      if (currentSort === 'status_desc') return 'status_asc';
+      return 'submitted_desc';
+  }
+}
 
 /**
  * Formats an ISO timestamp as YYYY-MM-DD in Philippine Time (Asia/Manila, UTC+8)
@@ -137,6 +232,42 @@ function compareNameAsc(a: OrganizerAuditRecord, b: OrganizerAuditRecord): numbe
   const nameCmp = a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
   if (nameCmp !== 0) return nameCmp;
   return a.participantId.localeCompare(b.participantId);
+}
+
+/**
+ * Compares two optional strings (e.g., family group or desired gift item) with NULLS LAST
+ * semantics and deterministic participant-name tie-breaking.
+ */
+function compareNullableStrings(
+  aVal: string | null | undefined,
+  bVal: string | null | undefined,
+  direction: 'asc' | 'desc',
+  a: OrganizerAuditRecord,
+  b: OrganizerAuditRecord
+): number {
+  const normA = aVal?.trim() || null;
+  const normB = bVal?.trim() || null;
+  if (normA === null && normB === null) return compareNameAsc(a, b);
+  if (normA === null) return 1;
+  if (normB === null) return -1;
+  const cmp = normA.localeCompare(normB, 'en', { sensitivity: 'base' });
+  if (cmp !== 0) {
+    return direction === 'asc' ? cmp : -cmp;
+  }
+  return compareNameAsc(a, b);
+}
+
+/**
+ * Maps submission status to a deterministic urgency rank:
+ * 0 = Missing (No entry yet), 1 = Late & Edited, 2 = Late, 3 = Edited (On Time), 4 = Original (On Time).
+ */
+function getSubmissionStatusRank(record: OrganizerAuditRecord): number {
+  const w = record.wishlist;
+  if (!w) return 0;
+  if (w.isLate && w.isEdited) return 1;
+  if (w.isLate) return 2;
+  if (w.isEdited) return 3;
+  return 4;
 }
 
 /**
@@ -249,19 +380,57 @@ export function filterAndSortOrganizerRoster(
           a,
           b
         );
+      case 'status_asc': {
+        const rankDiff = getSubmissionStatusRank(a) - getSubmissionStatusRank(b);
+        if (rankDiff !== 0) return rankDiff;
+        return compareNullableNumbers(
+          parseTimestampMs(a.wishlist?.submittedAt),
+          parseTimestampMs(b.wishlist?.submittedAt),
+          'desc',
+          a,
+          b
+        );
+      }
+      case 'status_desc': {
+        const rankDiff = getSubmissionStatusRank(b) - getSubmissionStatusRank(a);
+        if (rankDiff !== 0) return rankDiff;
+        return compareNullableNumbers(
+          parseTimestampMs(a.wishlist?.submittedAt),
+          parseTimestampMs(b.wishlist?.submittedAt),
+          'asc',
+          a,
+          b
+        );
+      }
       case 'price_desc':
         return compareNullableNumbers(
-          a.wishlist ? a.wishlist.totalCost : null,
-          b.wishlist ? b.wishlist.totalCost : null,
+          a.wishlist && Number.isFinite(a.wishlist.totalCost) ? a.wishlist.totalCost : null,
+          b.wishlist && Number.isFinite(b.wishlist.totalCost) ? b.wishlist.totalCost : null,
           'desc',
           a,
           b
         );
       case 'price_asc':
         return compareNullableNumbers(
-          a.wishlist ? a.wishlist.totalCost : null,
-          b.wishlist ? b.wishlist.totalCost : null,
+          a.wishlist && Number.isFinite(a.wishlist.totalCost) ? a.wishlist.totalCost : null,
+          b.wishlist && Number.isFinite(b.wishlist.totalCost) ? b.wishlist.totalCost : null,
           'asc',
+          a,
+          b
+        );
+      case 'excess_asc':
+        return compareNullableNumbers(
+          a.wishlist && Number.isFinite(a.wishlist.excess) ? Math.max(0, a.wishlist.excess) : null,
+          b.wishlist && Number.isFinite(b.wishlist.excess) ? Math.max(0, b.wishlist.excess) : null,
+          'asc',
+          a,
+          b
+        );
+      case 'excess_desc':
+        return compareNullableNumbers(
+          a.wishlist && Number.isFinite(a.wishlist.excess) ? Math.max(0, a.wishlist.excess) : null,
+          b.wishlist && Number.isFinite(b.wishlist.excess) ? Math.max(0, b.wishlist.excess) : null,
+          'desc',
           a,
           b
         );
@@ -269,6 +438,14 @@ export function filterAndSortOrganizerRoster(
         return compareNameAsc(a, b);
       case 'name_desc':
         return compareNameAsc(b, a);
+      case 'group_asc':
+        return compareNullableStrings(a.groupName, b.groupName, 'asc', a, b);
+      case 'group_desc':
+        return compareNullableStrings(a.groupName, b.groupName, 'desc', a, b);
+      case 'gift_asc':
+        return compareNullableStrings(a.wishlist?.giftName, b.wishlist?.giftName, 'asc', a, b);
+      case 'gift_desc':
+        return compareNullableStrings(a.wishlist?.giftName, b.wishlist?.giftName, 'desc', a, b);
       case 'edited_desc':
         return compareNullableNumbers(
           parseTimestampMs(getEffectiveEditedAt(a)),
