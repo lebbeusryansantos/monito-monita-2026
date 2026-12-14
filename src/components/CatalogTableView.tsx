@@ -35,7 +35,7 @@ export const CatalogTableView: React.FC<CatalogTableViewProps> = ({
       </div>
 
       <div className="overflow-x-auto w-full">
-        <table className="w-full min-w-[820px] text-left border-collapse text-xs sm:text-sm">
+        <table className="w-full min-w-[760px] text-left border-collapse text-xs sm:text-sm">
           <thead>
             <tr className="bg-[#FAF7F2] text-stone-600 text-[11px] font-bold uppercase tracking-wider border-b border-[#e8e2d8]">
               <th scope="col" className="py-3 px-3.5 whitespace-nowrap">
@@ -148,10 +148,10 @@ export const CatalogTableView: React.FC<CatalogTableViewProps> = ({
                             onSelectWishlist(p, item);
                           }}
                           aria-label={`View gift details for ${p.name}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-[#0f4c3a] text-stone-700 hover:text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+                          className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-[#0f4c3a] text-stone-700 hover:text-white text-xs font-semibold transition-colors cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
                         >
-                          <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>View</span>
+                          <Eye className="w-3.5 h-3.5 shrink-0 pointer-events-none" aria-hidden="true" />
+                          <span className="pointer-events-none">View</span>
                         </button>
                         <button
                           type="button"
@@ -161,9 +161,9 @@ export const CatalogTableView: React.FC<CatalogTableViewProps> = ({
                           }}
                           aria-label={`Edit wishlist for ${p.name}`}
                           title={`Edit wishlist for ${p.name}`}
-                          className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#FAF7F2] hover:bg-amber-100 text-stone-700 hover:text-amber-950 border border-[#E7E0D5] hover:border-amber-300 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+                          className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-1.5 rounded-lg bg-[#FAF7F2] hover:bg-amber-100 text-stone-700 hover:text-amber-950 border border-[#E7E0D5] hover:border-amber-300 transition-colors cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
                         >
-                          <Edit3 className="w-3.5 h-3.5 text-[#0f4c3a]" />
+                          <Edit3 className="w-3.5 h-3.5 text-[#0f4c3a] pointer-events-none" aria-hidden="true" />
                         </button>
                       </div>
                     </td>
@@ -209,10 +209,10 @@ export const CatalogTableView: React.FC<CatalogTableViewProps> = ({
                       type="button"
                       onClick={() => onEditOrSubmit(p)}
                       aria-label={`Submit wishlist for ${p.name}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] hover:bg-amber-100/80 text-stone-800 hover:text-amber-950 border border-[#E7E0D5] hover:border-amber-300 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+                      className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] hover:bg-amber-100/80 text-stone-800 hover:text-amber-950 border border-[#E7E0D5] hover:border-amber-300 text-xs font-semibold transition-colors cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
                     >
-                      <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-                      <span>Submit</span>
+                      <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0 pointer-events-none" aria-hidden="true" />
+                      <span className="pointer-events-none">Submit</span>
                     </button>
                   </td>
                 </tr>

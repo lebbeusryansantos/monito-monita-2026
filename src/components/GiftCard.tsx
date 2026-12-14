@@ -20,7 +20,7 @@ export const GiftCard: React.FC<GiftCardProps> = ({
   const hasExcess = item.excess > 0;
 
   return (
-    <div className="relative bg-white rounded-2xl border border-[#e8e2d8] shadow-xs hover:shadow-xl transition-all duration-200 overflow-hidden flex flex-col justify-between md:hover:-translate-y-1 hover:border-amber-300">
+    <div className="relative h-full bg-white rounded-2xl border border-[#e8e2d8] shadow-xs hover:shadow-xl transition-all duration-200 overflow-hidden flex flex-col justify-between md:hover:-translate-y-1 hover:border-amber-300">
       <div
         role="button"
         tabIndex={0}
@@ -34,8 +34,8 @@ export const GiftCard: React.FC<GiftCardProps> = ({
         aria-label={`View wishlist details for ${participant.name}: ${item.giftName}`}
         className="group cursor-pointer flex-1 flex flex-col focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0f4c3a] [-webkit-tap-highlight-color:transparent]"
       >
-        {/* Top Banner / Image Section */}
-        <div className="relative h-48 w-full bg-stone-100 overflow-hidden">
+        {/* Top Banner / Image Section (Consistent aspect ratio & high-contrast dark scrim on every card) */}
+        <div className="relative aspect-[16/11] w-full bg-stone-100 overflow-hidden shrink-0">
           {item.imageUrl ? (
             <img
               src={item.imageUrl}
@@ -44,15 +44,21 @@ export const GiftCard: React.FC<GiftCardProps> = ({
               loading="lazy"
             />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#f8f5ee] to-[#ece5d8] text-stone-400">
-              <Tag className="w-8 h-8 text-amber-700/40 mb-1" />
-              <span className="text-xs font-medium text-stone-500">Wishlist Item</span>
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#f8f5ee] to-[#e6ddcd] text-stone-500">
+              <Tag className="w-8 h-8 text-amber-800/45 mb-1" />
+              <span className="text-xs font-medium text-stone-600">Wishlist Item</span>
             </div>
           )}
 
+          {/* Subtle top gradient scrim so top badges remain readable on pure white/bright images */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-stone-950/35 via-stone-950/15 to-transparent pointer-events-none"
+          />
+
           {/* Group Pill (Top Left) */}
-          <div className="absolute top-3 left-3">
-            <span className="bg-stone-900/80 backdrop-blur-md text-amber-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-amber-300/30 shadow-xs">
+          <div className="absolute top-3 left-3 max-w-[70%]">
+            <span className="inline-block max-w-full truncate bg-stone-950/85 backdrop-blur-md text-amber-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-amber-300/35 shadow-sm">
               {participant.groupName}
             </span>
           </div>
@@ -64,15 +70,19 @@ export const GiftCard: React.FC<GiftCardProps> = ({
             </div>
           )}
 
-          {/* Bottom image overlay with gradient */}
-          <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-stone-900/60 to-transparent pointer-events-none" />
+          {/* Consistent dark bottom gradient scrim for guaranteed white-text legibility on bright/white images */}
+          <div
+            aria-hidden="true"
+            data-testid="card-image-bottom-scrim"
+            className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-stone-950/90 via-stone-950/55 to-transparent pointer-events-none"
+          />
 
           {/* Participant Name & Status on Image */}
-          <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-white">
-            <span className="font-bold text-sm tracking-wide drop-shadow-sm truncate pr-2">
+          <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-white">
+            <span className="font-extrabold text-[15px] tracking-wide text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.75)] truncate pr-1">
               {participant.name}
             </span>
-            <span className="text-[10px] font-semibold text-emerald-100 bg-emerald-950/70 px-2 py-0.5 rounded-md backdrop-blur-xs border border-emerald-400/20 shrink-0">
+            <span className="text-[10px] font-bold text-emerald-50 bg-emerald-950/85 px-2 py-0.5 rounded-md backdrop-blur-xs border border-emerald-400/35 shadow-xs shrink-0">
               Live Wishlist
             </span>
           </div>
@@ -81,8 +91,8 @@ export const GiftCard: React.FC<GiftCardProps> = ({
         {/* Card Body */}
         <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
           <div>
-            {/* Gift Name */}
-            <h3 className="font-bold text-stone-900 text-base line-clamp-2 leading-snug group-hover:text-[#991b1b] transition-colors">
+            {/* Gift Name (consistent 2-line min height for balanced card alignment) */}
+            <h3 className="font-bold text-stone-900 text-base line-clamp-2 min-h-[2.75rem] leading-snug group-hover:text-[#991b1b] transition-colors">
               {item.giftName}
             </h3>
 

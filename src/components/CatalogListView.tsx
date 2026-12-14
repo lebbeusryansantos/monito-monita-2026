@@ -147,10 +147,10 @@ export const CatalogListView: React.FC<CatalogListViewProps> = ({
                       onEditOrSubmit(p);
                     }}
                     aria-label={`Edit wishlist for ${p.name}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#FAF7F2] hover:bg-amber-100/70 text-stone-700 hover:text-amber-950 rounded-xl text-xs font-bold border border-[#E7E0D5] hover:border-amber-300 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+                    className="inline-flex items-center justify-center gap-1 min-h-[40px] px-3 py-2 bg-[#FAF7F2] hover:bg-amber-100/70 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold border border-[#E7E0D5] hover:border-amber-300 transition-colors cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
                   >
-                    <Edit3 className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-                    <span>Edit</span>
+                    <Edit3 className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0 pointer-events-none" aria-hidden="true" />
+                    <span className="pointer-events-none">Edit</span>
                   </button>
                   <button
                     type="button"
@@ -159,10 +159,10 @@ export const CatalogListView: React.FC<CatalogListViewProps> = ({
                       onSelectWishlist(p, item);
                     }}
                     aria-label={`View gift details for ${p.name}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 bg-stone-100 hover:bg-[#0f4c3a] text-stone-700 hover:text-white rounded-xl text-xs font-bold transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+                    className="inline-flex items-center justify-center gap-1 min-h-[40px] px-3 py-2 bg-stone-100 hover:bg-[#0f4c3a] text-stone-800 hover:text-white rounded-xl text-xs font-bold transition-colors cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
                   >
-                    <span>Details</span>
-                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                    <span className="pointer-events-none">Details</span>
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 pointer-events-none" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -205,10 +205,11 @@ export const CatalogListView: React.FC<CatalogListViewProps> = ({
             <button
               type="button"
               onClick={() => onEditOrSubmit(p)}
-              className="w-full sm:w-auto px-3.5 py-2 bg-[#FAF7F2] hover:bg-amber-100/70 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold border border-[#E7E0D5] hover:border-amber-300 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
+              aria-label={`Submit wishlist for ${p.name}`}
+              className="w-full sm:w-auto min-h-[40px] px-3.5 py-2 bg-[#FAF7F2] hover:bg-amber-100/70 text-stone-800 hover:text-amber-950 rounded-xl text-xs font-bold border border-[#E7E0D5] hover:border-amber-300 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a]"
             >
-              <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-              <span>Submit here &rarr;</span>
+              <Gift className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0 pointer-events-none" aria-hidden="true" />
+              <span className="pointer-events-none">Submit My Wishlist</span>
             </button>
           </div>
         );

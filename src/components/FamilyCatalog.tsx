@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   X,
   Check,
+  ArrowUpDown,
+  RotateCcw,
 } from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
@@ -24,6 +26,15 @@ import { CatalogViewSelector, useCatalogViewMode } from './CatalogViewSelector';
 import { CatalogListView } from './CatalogListView';
 import { CatalogTableView } from './CatalogTableView';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
+import {
+  CATALOG_SORT_OPTIONS,
+  CatalogActiveFilterChip,
+  CatalogSortOption,
+  CatalogStatusFilter,
+  filterAndSortCatalogParticipants,
+  getActiveCatalogFilterChips,
+  hasActiveCatalogControls,
+} from '../lib/catalog/catalogFilter';
 
 interface FamilyCatalogProps {
   participants: Participant[];
@@ -50,7 +61,8 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'submitted' | 'unsubmitted'>('all');
+  const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>('all');
+  const [sortBy, setSortBy] = useState<CatalogSortOption>('default');
   const [viewMode, setViewMode] = useCatalogViewMode();
   const [activeModalData, setActiveModalData] = useState<{
     participant: Participant;
@@ -92,31 +104,58 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     onOpenSubmitWishlist(participant, acknowledgmentType);
   };
 
-  // Filter participants by group, submission status, and search query
-  const filteredParticipants = useMemo(() => {
-    return participants.filter((p) => {
-      // Group filter
-      const matchesGroup = selectedGroup === 'all' || p.groupId === selectedGroup;
+  // Filter & sort participants by group, submission status, search query, and selected sort order
+  const filterState = useMemo(
+    () => ({
+      searchQuery,
+      selectedGroup,
+      statusFilter,
+      sortBy,
+    }),
+    [searchQuery, selectedGroup, statusFilter, sortBy]
+  );
 
-      // Status filter
-      const matchesStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'submitted' && !!p.activeWishlist) ||
-        (statusFilter === 'unsubmitted' && !p.activeWishlist);
+  const filteredParticipants = useMemo(
+    () => filterAndSortCatalogParticipants(participants, filterState),
+    [participants, filterState]
+  );
 
-      // Search query (matches participant name, family group, gift name, specs)
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.groupName.toLowerCase().includes(q) ||
-        (p.activeWishlist && p.activeWishlist.giftName.toLowerCase().includes(q)) ||
-        (p.activeWishlist?.specifications &&
-          p.activeWishlist.specifications.toLowerCase().includes(q));
+  const hasActiveControls = useMemo(
+    () => hasActiveCatalogControls(filterState),
+    [filterState]
+  );
 
-      return matchesGroup && matchesStatus && matchesSearch;
-    });
-  }, [participants, selectedGroup, statusFilter, searchQuery]);
+  const activeFilterChips = useMemo(
+    () => getActiveCatalogFilterChips(filterState, groups),
+    [filterState, groups]
+  );
+
+  const isFiltered =
+    searchQuery.trim().length > 0 || selectedGroup !== 'all' || statusFilter !== 'all';
+
+  const handleClearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedGroup('all');
+    setStatusFilter('all');
+    setSortBy('default');
+  };
+
+  const handleRemoveFilterChip = (key: CatalogActiveFilterChip['key']) => {
+    switch (key) {
+      case 'searchQuery':
+        setSearchQuery('');
+        break;
+      case 'selectedGroup':
+        setSelectedGroup('all');
+        break;
+      case 'statusFilter':
+        setStatusFilter('all');
+        break;
+      case 'sortBy':
+        setSortBy('default');
+        break;
+    }
+  };
 
   // Unsubmitted badge styling helper with progressive urgency (Feature 4)
   const renderUnsubmittedBadge = () => {
@@ -284,71 +323,80 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
       </div>
 
-      {/* Search, Status & Group Filters Bar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#e8e2d8] space-y-4">
-        {/* Top Row: Search and Action Button */}
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          {/* Search Input */}
-          <div className="relative w-full sm:w-96">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* Compact Search, Sort, Status, View & Family Group Controls Bar */}
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 shadow-xs border border-[#e8e2d8] space-y-3">
+        {/* Top Row: Always-Visible Search + Compact Sort + View Selector */}
+        <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center lg:justify-between">
+          {/* Single Prominent Search Input */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="catalog-search-input"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by participant name, group, or gift..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] focus:border-transparent text-sm bg-stone-50/50 text-stone-900"
+              aria-label="Search wishlists by participant name, gift name, or family group"
+              placeholder="Search participant, gift name, or family group..."
+              className="w-full min-h-[42px] pl-10 pr-10 py-2 rounded-xl border border-stone-200 focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] focus:border-transparent text-sm bg-stone-50/60 text-stone-900 placeholder:text-stone-400"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-600 cursor-pointer"
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-7 h-7 rounded-lg text-stone-500 hover:text-stone-800 hover:bg-stone-200/70 transition-colors cursor-pointer"
               >
-                Clear
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Neutral Spruce Action Button (Contrast fix for Feature 4) */}
-          <button
-            onClick={() => {
-              if (currentParticipant) {
-                handleTriggerConfirmation(currentParticipant);
-              } else {
-                onOpenSubmitWishlist();
-              }
-            }}
-            className="w-full sm:w-auto px-4 py-2.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-          >
-            <Gift className="w-4 h-4 text-amber-300" />
-            <span>
-              {currentParticipant
-                ? currentParticipant.activeWishlist
-                  ? `Edit My Wish (${currentParticipant.name})`
-                  : `Submit Wish for ${currentParticipant.name}`
-                : 'Submit or Edit My Wishlist'}
-            </span>
-          </button>
+          {/* Compact Sort Control & View Selector */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <div className="relative flex-1 sm:flex-none min-w-[180px] sm:w-[220px]">
+              <label htmlFor="catalog-sort-select" className="sr-only">
+                Sort wishlists
+              </label>
+              <ArrowUpDown
+                className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <select
+                id="catalog-sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as CatalogSortOption)}
+                className="w-full min-h-[42px] pl-8 pr-7 py-2 rounded-xl border border-stone-200 bg-[#FAF7F2] text-stone-800 text-xs sm:text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#0f4c3a] focus:border-transparent cursor-pointer"
+              >
+                {CATALOG_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <CatalogViewSelector viewMode={viewMode} onChange={setViewMode} />
+          </div>
         </div>
 
-        {/* Middle Row: Submission Status Filters & View Mode Selector */}
+        {/* Middle Row: Status Filters + Matching Result Count + Quick Submit CTA */}
         <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider mr-1">
-              Status:
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
+              type="button"
               onClick={() => setStatusFilter('all')}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none touch-manipulation ${
                 statusFilter === 'all'
                   ? 'bg-stone-900 text-white shadow-xs'
-                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
               }`}
             >
-              All Members ({totalParticipants})
+              All ({totalParticipants})
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter('submitted')}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none touch-manipulation ${
                 statusFilter === 'submitted'
                   ? 'bg-[#0f4c3a] text-white shadow-xs'
                   : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-300'
@@ -358,8 +406,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
               <span>Submitted ({submittedCount})</span>
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter('unsubmitted')}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none touch-manipulation ${
                 statusFilter === 'unsubmitted'
                   ? 'bg-amber-700 text-white shadow-xs'
                   : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
@@ -370,27 +419,62 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider">
-              View:
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              role="status"
+              aria-live="polite"
+              data-testid="catalog-result-count"
+              className="inline-flex items-center px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 border border-stone-200 text-xs font-bold tabular-nums"
+            >
+              {isFiltered
+                ? `${filteredParticipants.length} ${
+                    filteredParticipants.length === 1 ? 'wishlist' : 'wishlists'
+                  } found`
+                : `${filteredParticipants.length} of ${totalParticipants} wishlists`}
             </span>
-            <CatalogViewSelector viewMode={viewMode} onChange={setViewMode} />
+
+            <button
+              type="button"
+              onClick={() => {
+                if (currentParticipant) {
+                  handleTriggerConfirmation(currentParticipant);
+                } else {
+                  onOpenSubmitWishlist();
+                }
+              }}
+              className="min-h-[36px] px-3.5 py-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-colors shadow-2xs inline-flex items-center justify-center gap-1.5 cursor-pointer select-none touch-manipulation"
+            >
+              <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>
+                {currentParticipant
+                  ? currentParticipant.activeWishlist
+                    ? `Edit My Wish (${currentParticipant.name})`
+                    : `Submit Wish for ${currentParticipant.name}`
+                  : 'Submit / Edit My Wishlist'}
+              </span>
+            </button>
           </div>
         </div>
 
-        {/* Bottom Row: Family Group Filter Pills */}
-        <div className="border-t border-stone-100 pt-3">
-          <div className="flex items-center gap-2 mb-2 text-[11px] sm:text-xs font-bold text-stone-500 uppercase tracking-wider">
-            <Filter className="w-3.5 h-3.5 shrink-0" />
-            <span>Filter by Family Group ({groups.length} Groups):</span>
+        {/* Bottom Row: 11 Family Group Chips (Horizontally scrollable on mobile, wraps cleanly on desktop) */}
+        <div className="border-t border-stone-100 pt-2.5">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-500">
+              <Filter className="w-3.5 h-3.5 shrink-0 text-stone-400" />
+              <span>Family Groups ({groups.length})</span>
+            </div>
+            <span className="md:hidden text-[10px] font-medium text-stone-400">
+              Swipe for more →
+            </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap no-scrollbar pb-0.5 md:pb-0">
             <button
+              type="button"
               onClick={() => setSelectedGroup('all')}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap select-none touch-manipulation ${
                 selectedGroup === 'all'
                   ? 'bg-[#0f4c3a] text-white shadow-xs'
-                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
               }`}
             >
               All Groups ({participants.length})
@@ -400,12 +484,13 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
               const submittedInGroup = inGroup.filter((p) => !!p.activeWishlist).length;
               return (
                 <button
+                  type="button"
                   key={group.id}
                   onClick={() => setSelectedGroup(group.id)}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap select-none touch-manipulation ${
                     selectedGroup === group.id
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
-                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                   }`}
                 >
                   {group.name} ({submittedInGroup}/{inGroup.length})
@@ -414,6 +499,40 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             })}
           </div>
         </div>
+
+        {/* Active Filter Summary & Clear Filters Action */}
+        {hasActiveControls && (
+          <div className="border-t border-stone-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-stone-500 mr-0.5">Active:</span>
+              {activeFilterChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-semibold"
+                >
+                  <span>{chip.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveFilterChip(chip.key)}
+                    aria-label={`Remove ${chip.label}`}
+                    className="p-0.5 rounded-full hover:bg-emerald-200/70 text-emerald-800 cursor-pointer transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 hover:text-stone-900 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+              <span>Clear Filters</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Multi-View Participant Catalog (Grid / List / Table sharing identical filtered data) */}
@@ -452,7 +571,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             return (
               <div
                 key={p.id}
-                className="bg-white rounded-2xl border border-dashed border-stone-300 hover:border-amber-400 p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+                className="h-full bg-white rounded-2xl border border-dashed border-stone-300 hover:border-amber-400 p-4 sm:p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   {/* Group Pill & Icon */}
@@ -510,27 +629,25 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         )
       ) : (
         /* Empty State */
-        <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-stone-300 space-y-4 max-w-md mx-auto">
+        <div className="bg-white rounded-2xl p-10 sm:p-12 text-center border border-dashed border-stone-300 space-y-4 max-w-md mx-auto">
           <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
             <AlertCircle className="w-8 h-8" />
           </div>
           <div>
             <h3 className="text-lg font-bold text-stone-800">
-              No Participants Found
+              No Matching Wishlists Found
             </h3>
-            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-              No participants matched your current search query or group filter. Try adjusting or clearing your filters.
+            <p className="text-xs sm:text-sm text-stone-500 mt-1 leading-relaxed">
+              No wishlists matched your current search or filter settings. Try a different search term or clear your filters to see all {totalParticipants} family members.
             </p>
           </div>
           <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedGroup('all');
-              setStatusFilter('all');
-            }}
-            className="px-4 py-2 bg-stone-800 text-white rounded-lg text-xs font-semibold hover:bg-stone-900 transition-colors cursor-pointer"
+            type="button"
+            onClick={handleClearAllFilters}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 bg-[#0f4c3a] hover:bg-[#0a3528] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
           >
-            Reset Filters
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>Clear Filters</span>
           </button>
         </div>
       )}
