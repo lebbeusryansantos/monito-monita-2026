@@ -40,11 +40,16 @@ import {
   mergeFamilyActivityEvents,
 } from '../lib/activity/familyActivity';
 import { FamilyActivityFeed } from './FamilyActivityFeed';
+import {
+  WISHLIST_EDITING_CLOSED_MESSAGE,
+  WISHLIST_EDITING_CLOSED_TITLE,
+} from '../lib/constants/editing';
 
 interface HomeClientProps {
   initialParticipants: Participant[];
   initialGroups: FamilyGroup[];
   initialActivityEvents?: FamilyActivityEvent[];
+  editingClosed?: boolean;
   dataSource: CatalogDataSource;
   errorMessage?: string;
 }
@@ -53,6 +58,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   initialParticipants,
   initialGroups,
   initialActivityEvents,
+  editingClosed = false,
   dataSource,
   errorMessage,
 }) => {
@@ -152,10 +158,18 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     };
   }, [participants]);
 
-  // Always scroll to top when changing tabs so the user lands cleanly at the top of the destination view
+  // Always scroll to top when changing tabs and clear edit authorization whenever leaving the form
+  // so every subsequent edit attempt must pass through the edit warning & identity gate again.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
+
+  const handleNavigateTab = (tab: MainViewTab) => {
+    if (tab !== 'submit') {
+      setIsAuthorizedToEdit(false);
+    }
+    setActiveTab(tab);
+  };
 
   // Detect any unfinished local draft so returning participants can immediately resume where they left off
   useEffect(() => {
@@ -445,7 +459,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       {/* Top Navigation */}
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleNavigateTab}
         currentParticipant={currentParticipant}
         onLogout={handleSwitchParticipant}
         onOpenSubmitCard={handleOpenSubmitCard}
@@ -774,6 +788,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
               participants={participants}
               groups={groups}
               currentParticipant={currentParticipant}
+              editingClosed={editingClosed}
               onSwitchParticipant={handleSwitchParticipant}
               onOpenSubmitWishlist={handleOpenSubmitWishlist}
               submissionSuccessNotification={submissionSuccessNotification}
@@ -784,12 +799,37 @@ export const HomeClient: React.FC<HomeClientProps> = ({
 
         {activeTab === 'submit' && (
           <div>
-            {isAuthorizedToEdit && currentParticipant ? (
+            {editingClosed ? (
+              <div className="max-w-lg mx-auto my-6 sm:my-10 bg-white rounded-2xl sm:rounded-3xl border border-amber-200 p-6 sm:p-8 shadow-sm text-center space-y-4">
+                <h1 className="text-xl sm:text-2xl font-black text-stone-900">
+                  {WISHLIST_EDITING_CLOSED_TITLE}
+                </h1>
+                <p className="text-sm text-stone-600 leading-relaxed">
+                  {WISHLIST_EDITING_CLOSED_MESSAGE}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateTab('catalog')}
+                    className="min-h-[42px] px-5 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    View Wishlists
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateTab('home')}
+                    className="min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Back to Home
+                  </button>
+                </div>
+              </div>
+            ) : isAuthorizedToEdit && currentParticipant ? (
               <WishlistForm
                 key={currentParticipant.id}
                 participant={currentParticipant}
                 onSaveWishlist={handleSaveWishlist}
-                onBackToCatalog={() => setActiveTab('catalog')}
+                onBackToCatalog={() => handleNavigateTab('catalog')}
                 onLogout={handleSwitchParticipant}
                 onSubmissionSuccess={handleSubmissionSuccess}
                 onSaveAndFinishLater={handleSaveAndFinishLater}
@@ -802,7 +842,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 groups={groups}
                 initialParticipantId={currentParticipant?.id || ''}
                 onLoginSuccess={handleLoginSuccess}
-                onBackToHome={() => setActiveTab('home')}
+                onBackToHome={() => handleNavigateTab('home')}
               />
             )}
           </div>
@@ -832,11 +872,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         )}
       </main>
 
-      {/* Identity Confirmation Modal across all entry points (Features 1, 2, & 6) */}
+      {/* Unavoidable Edit Warning + Identity Confirmation Modal across all entry points */}
       {confirmingParticipant && (
         <EditConfirmationModal
           isOpen={!!confirmingParticipant}
           participant={confirmingParticipant}
+          editingClosed={editingClosed}
           onClose={() => setConfirmingParticipant(null)}
           onConfirm={handleConfirmParticipantDialog}
         />

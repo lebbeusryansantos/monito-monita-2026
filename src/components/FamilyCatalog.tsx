@@ -15,6 +15,8 @@ import {
   Check,
   ArrowUpDown,
   RotateCcw,
+  FileDown,
+  Loader2,
 } from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
@@ -26,6 +28,11 @@ import { CatalogViewSelector, useCatalogViewMode } from './CatalogViewSelector';
 import { CatalogListView } from './CatalogListView';
 import { CatalogTableView } from './CatalogTableView';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
+import {
+  WISHLIST_EDITING_CLOSED_MESSAGE,
+  WISHLIST_EDITING_CLOSED_TITLE,
+  WISHLIST_EDITING_CLOSING_SOON_NOTICE,
+} from '../lib/constants/editing';
 import {
   CATALOG_SORT_OPTIONS,
   CatalogActiveFilterChip,
@@ -40,6 +47,7 @@ interface FamilyCatalogProps {
   participants: Participant[];
   groups: FamilyGroup[];
   currentParticipant?: Participant | null;
+  editingClosed?: boolean;
   onSwitchParticipant?: () => void;
   onOpenSubmitWishlist: (participant?: Participant, acknowledgment?: 'self' | 'behalf') => void;
   submissionSuccessNotification?: {
@@ -54,6 +62,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   participants,
   groups,
   currentParticipant,
+  editingClosed = false,
   onSwitchParticipant,
   onOpenSubmitWishlist,
   submissionSuccessNotification,
@@ -68,6 +77,8 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     participant: Participant;
     item: WishlistItem;
   } | null>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfDownloadError, setPdfDownloadError] = useState<string | null>(null);
 
   // Edit / Submit confirmation dialog state (Features 1 & 2)
   const [confirmingParticipant, setConfirmingParticipant] = useState<Participant | null>(null);
@@ -102,6 +113,55 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   const handleConfirmAction = (participant: Participant, acknowledgmentType: 'self' | 'behalf') => {
     setConfirmingParticipant(null);
     onOpenSubmitWishlist(participant, acknowledgmentType);
+  };
+
+  // Download fresh public Complete Wishlist PDF (PDF only, strictly approved public data)
+  const handleDownloadPublicPdf = async () => {
+    if (isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    setPdfDownloadError(null);
+
+    try {
+      const res = await fetch('/api/catalog/pdf', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => null);
+        throw new Error(
+          errPayload?.message ||
+            'Could not generate the wishlist PDF right now. Please try again in a moment.'
+        );
+      }
+
+      const disposition = res.headers.get('Content-Disposition');
+      let filename = 'Monito_Monita_2026_Complete_Wishlist.pdf';
+      if (disposition) {
+        const match = disposition.match(/filename="?([^"]+)"?/);
+        if (match && match[1]) {
+          filename = match[1];
+        }
+      }
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not generate the wishlist PDF right now. Please try again.';
+      setPdfDownloadError(msg);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   // Filter & sort participants by group, submission status, search query, and selected sort order
@@ -321,6 +381,88 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
 
         {/* Decorative background glow */}
         <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+      </div>
+
+      {/* Persistent Family-Friendly Warning & Public PDF Download Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
+        {/* Persistent Wishlist Changes Warning (Subtle Amber/Gold — Serious yet Family-Friendly) */}
+        <div
+          role="note"
+          data-testid="catalog-wishlist-changes-warning"
+          className="lg:col-span-7 rounded-2xl bg-amber-50/90 border border-amber-300/80 p-4 shadow-2xs flex items-start gap-3 text-amber-950"
+        >
+          <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-sm font-extrabold text-amber-950 leading-snug">
+              {editingClosed ? WISHLIST_EDITING_CLOSED_TITLE : 'Important: Wishlist Changes'}
+            </h2>
+            {editingClosed ? (
+              <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
+                {WISHLIST_EDITING_CLOSED_MESSAGE}
+              </p>
+            ) : (
+              <>
+                <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
+                  Wishlists may still be edited, but <strong className="font-bold text-amber-950">some gifts may have already been purchased</strong>. Please check before changing your wishlist — if you need to make changes, please inform the person responsible for your gift first.
+                </p>
+                <p className="text-[11px] font-semibold text-amber-800">
+                  {WISHLIST_EDITING_CLOSING_SOON_NOTICE}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Public Complete Wishlist PDF Download Card */}
+        <div
+          data-testid="public-pdf-download-card"
+          className="lg:col-span-5 rounded-2xl bg-[#FFFDF9] border border-[#e5dac7] p-4 shadow-2xs flex flex-col justify-between gap-2.5"
+        >
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleDownloadPublicPdf}
+              disabled={isDownloadingPdf}
+              data-testid="download-public-pdf-btn"
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white font-bold text-xs sm:text-sm transition-colors shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed select-none touch-manipulation [-webkit-tap-highlight-color:transparent]"
+            >
+              {isDownloadingPdf ? (
+                <>
+                  <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
+                  <span>Preparing Complete Wishlist PDF...</span>
+                </>
+              ) : (
+                <>
+                  <FileDown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Download Complete Wishlist (PDF)</span>
+                </>
+              )}
+            </button>
+
+            <p className="text-[11px] sm:text-xs text-stone-600 leading-relaxed">
+              This list reflects the latest submitted wishlists. Please check with the gift recipient before purchasing, as wishlist information may change.
+            </p>
+          </div>
+
+          {pdfDownloadError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2"
+            >
+              <span>{pdfDownloadError}</span>
+              <button
+                type="button"
+                onClick={() => setPdfDownloadError(null)}
+                aria-label="Dismiss PDF download error"
+                className="text-amber-800 hover:text-amber-950 font-bold cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Compact Search, Sort, Status, View & Family Group Controls Bar */}
@@ -669,11 +811,12 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         />
       )}
 
-      {/* Confirmation Dialog (Features 1, 2, & 6) */}
+      {/* Confirmation Dialog (Unavoidable Edit Warning + Identity Confirmation) */}
       {confirmingParticipant && (
         <EditConfirmationModal
           isOpen={!!confirmingParticipant}
           participant={confirmingParticipant}
+          editingClosed={editingClosed}
           onClose={() => setConfirmingParticipant(null)}
           onConfirm={handleConfirmAction}
         />

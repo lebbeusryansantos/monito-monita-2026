@@ -2,6 +2,10 @@
 
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
 import {
+  isWishlistEditingClosed,
+  WISHLIST_EDITING_CLOSED_MESSAGE,
+} from '../../lib/constants/editing';
+import {
   sanitizeDraftFields,
   WishlistDraftFields,
   WishlistDraftRecord,
@@ -202,6 +206,13 @@ export interface SaveWishlistDraftInput extends Partial<WishlistDraftFields> {
 export async function saveWishlistDraftAction(
   input: SaveWishlistDraftInput
 ): Promise<SaveWishlistDraftResult> {
+  if (isWishlistEditingClosed()) {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: WISHLIST_EDITING_CLOSED_MESSAGE,
+    };
+  }
   if (!input?.participantId || typeof input.participantId !== 'string') {
     return { success: false, code: 'VALIDATION_ERROR', message: 'Participant identifier is required.' };
   }

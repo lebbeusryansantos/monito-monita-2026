@@ -5,6 +5,10 @@ import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/s
 import { WishlistItem } from '../../types';
 import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
 import { isSubmissionLate } from '../../lib/constants/deadline';
+import {
+  isWishlistEditingClosed,
+  WISHLIST_EDITING_CLOSED_MESSAGE,
+} from '../../lib/constants/editing';
 import { FAMILY_GROUPS } from '../../data/mockData';
 import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
 import {
@@ -66,6 +70,9 @@ export async function recordEditAcknowledgmentAction(
   participantId: string,
   acknowledgmentType: 'self' | 'behalf'
 ): Promise<{ success: boolean; message?: string; acknowledgedAt?: string }> {
+  if (isWishlistEditingClosed()) {
+    return { success: false, message: WISHLIST_EDITING_CLOSED_MESSAGE };
+  }
   if (!participantId || !VALID_PARTICIPANT_IDS.has(participantId.trim())) {
     return { success: false, message: 'Invalid participant identifier.' };
   }
@@ -164,7 +171,7 @@ export type SubmitWishlistResult =
     }
   | {
       success: false;
-      code: 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'DATABASE_ERROR';
+      code: 'VALIDATION_ERROR' | 'UNCONFIGURED' | 'DATABASE_ERROR' | 'EDITING_CLOSED';
       message: string;
       isMockFallback?: boolean;
     };
@@ -456,6 +463,18 @@ export async function submitWishlistAction(
   input: SubmitWishlistInput
 ): Promise<SubmitWishlistResult> {
   const candidateUploadUrl = input.newlyUploadedImageUrl;
+
+  // Step 0: Server-side Editing Closure Guard (cannot be bypassed by direct requests or stale tabs)
+  if (isWishlistEditingClosed()) {
+    if (candidateUploadUrl && typeof input.participantId === 'string') {
+      await cleanupUnusedUpload(input.participantId, candidateUploadUrl);
+    }
+    return {
+      success: false,
+      code: 'EDITING_CLOSED',
+      message: WISHLIST_EDITING_CLOSED_MESSAGE,
+    };
+  }
 
   // Step 1: Validate payload and strip unallowed fields
   const validation = validateAndSanitize(input);
@@ -1212,6 +1231,9 @@ export async function uploadWishlistImageAction(
   formData: FormData
 ): Promise<UploadWishlistImageResult> {
   try {
+    if (isWishlistEditingClosed()) {
+      return { success: false, error: WISHLIST_EDITING_CLOSED_MESSAGE };
+    }
     const participantId = formData.get('participantId');
     if (!participantId || typeof participantId !== 'string') {
       return { success: false, error: 'Participant identifier is required.' };
