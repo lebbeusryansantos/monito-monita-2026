@@ -381,10 +381,12 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </div>
         </div>
 
-        {/* Feature 5: Prominently Defined Deadline Countdown */}
-        <div className="relative z-10 pt-2 border-t border-emerald-800/60">
-          <DeadlineCountdown variant="banner" />
-        </div>
+        {/* Feature 5: Prominently Defined Deadline Countdown (hidden while editing is closed; returns Dec 26) */}
+        {!editingClosed && (
+          <div className="relative z-10 pt-2 border-t border-emerald-800/60">
+            <DeadlineCountdown variant="banner" />
+          </div>
+        )}
 
         {/* Decorative background glow */}
         <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
