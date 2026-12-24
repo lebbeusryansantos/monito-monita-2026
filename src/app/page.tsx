@@ -1,13 +1,13 @@
 import { connection } from 'next/server';
 import { getPublicCatalogData } from '../lib/data/catalog';
 import { getRecentFamilyActivityEvents } from '../lib/activity/familyActivityServer';
-import { isWishlistEditingClosed } from '../lib/constants/editing';
+import { getWishlistEditingState } from '../lib/constants/editing';
 import { HomeClient } from '../components/HomeClient';
 
 export const instant = false;
 
 export default async function Home() {
-  // Indicate rendering should wait for an incoming user request to fetch fresh catalog data
+  // Indicate rendering should wait for an incoming user request to evaluate live data & schedule
   await connection();
   const { participants, groups, dataSource, errorMessage } = await getPublicCatalogData();
   const activityResult = await getRecentFamilyActivityEvents(participants, 5).catch(() => ({
@@ -15,14 +15,15 @@ export default async function Home() {
     live: false,
     source: 'mock' as const,
   }));
-  const editingClosed = isWishlistEditingClosed();
+  const editingState = getWishlistEditingState();
 
   return (
     <HomeClient
       initialParticipants={participants}
       initialGroups={groups}
       initialActivityEvents={activityResult.events}
-      editingClosed={editingClosed}
+      editingClosed={editingState.isClosed}
+      christmasEventMode={editingState.isChristmasEventMode}
       dataSource={dataSource}
       errorMessage={errorMessage}
     />

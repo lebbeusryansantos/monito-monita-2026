@@ -41,6 +41,8 @@ import {
 } from '../lib/activity/familyActivity';
 import { FamilyActivityFeed } from './FamilyActivityFeed';
 import {
+  CHRISTMAS_EVENT_MODE_MESSAGE,
+  CHRISTMAS_EVENT_MODE_TITLE,
   WISHLIST_EDITING_CLOSED_MESSAGE,
   WISHLIST_EDITING_CLOSED_TITLE,
 } from '../lib/constants/editing';
@@ -50,6 +52,7 @@ interface HomeClientProps {
   initialGroups: FamilyGroup[];
   initialActivityEvents?: FamilyActivityEvent[];
   editingClosed?: boolean;
+  christmasEventMode?: boolean;
   dataSource: CatalogDataSource;
   errorMessage?: string;
 }
@@ -59,10 +62,15 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   initialGroups,
   initialActivityEvents,
   editingClosed = false,
+  christmasEventMode = false,
   dataSource,
   errorMessage,
 }) => {
-  const [activeTab, setActiveTab] = useState<MainViewTab>('home');
+  // During temporary Christmas Event Mode (Dec 24–25), open directly on the public Family Wishlist Catalog.
+  // Automatically restores the two-card homepage on Dec 26, 2026 at 12:00 AM PHT.
+  const [activeTab, setActiveTab] = useState<MainViewTab>(
+    christmasEventMode ? 'catalog' : 'home'
+  );
   const [participants, setParticipants] = useState<Participant[]>(initialParticipants);
   const [groups] = useState<FamilyGroup[]>(initialGroups);
   const [currentParticipant, setCurrentParticipant] = useState<Participant | null>(null);
@@ -143,10 +151,14 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           }
           window.history.replaceState({}, '', url.toString());
 
-          setActiveTab('submit');
-          if (found) {
-            // Preserve existing identity confirmation gate before opening edit/submit form
-            setConfirmingParticipant(found);
+          if (editingClosed) {
+            setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+          } else {
+            setActiveTab('submit');
+            if (found) {
+              // Preserve existing identity confirmation gate before opening edit/submit form
+              setConfirmingParticipant(found);
+            }
           }
         }
       } catch {
@@ -156,7 +168,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [participants]);
+  }, [participants, editingClosed, christmasEventMode]);
 
   // Always scroll to top when changing tabs and clear edit authorization whenever leaving the form
   // so every subsequent edit attempt must pass through the edit warning & identity gate again.
@@ -167,6 +179,14 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const handleNavigateTab = (tab: MainViewTab) => {
     if (tab !== 'submit') {
       setIsAuthorizedToEdit(false);
+    }
+    if (christmasEventMode && tab === 'home') {
+      setActiveTab('catalog');
+      return;
+    }
+    if (editingClosed && tab === 'submit') {
+      setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+      return;
     }
     setActiveTab(tab);
   };
@@ -191,11 +211,11 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  // Card 1 entry: always open the simple participant-selection dropdown screen
+  // Card 1 entry: always open the simple participant-selection dropdown screen (blocked when editingClosed)
   const handleOpenSubmitCard = () => {
     setIsAuthorizedToEdit(false);
     setSubmissionSuccessNotification(null);
-    setActiveTab('submit');
+    setActiveTab(editingClosed && christmasEventMode ? 'catalog' : 'submit');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -211,6 +231,11 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Direct submission flow: bypasses "Choose Your Name" when clicking "Are you X? Submit here ->"
   // or when clicking "Are you X? Edit your wishlist here" (Features 1, 2, & 6)
   const handleOpenSubmitWishlist = (p?: Participant, acknowledgment?: 'self' | 'behalf') => {
+    if (editingClosed) {
+      setIsAuthorizedToEdit(false);
+      setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+      return;
+    }
     if (p) {
       const fresh = participants.find((item) => item.id === p.id) || p;
       if (acknowledgment) {
@@ -464,6 +489,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         onLogout={handleSwitchParticipant}
         onOpenSubmitCard={handleOpenSubmitCard}
         approvedCount={sharedCount}
+        editingClosed={editingClosed}
+        christmasEventMode={christmasEventMode}
       />
 
       {/* Main Content Area */}
@@ -558,8 +585,9 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           </div>
         )}
 
-        {/* Welcome Back / Continue Unfinished Draft Prompt (shown on returning visits) */}
-        {resumableDraft &&
+        {/* Welcome Back / Continue Unfinished Draft Prompt (hidden while editing is closed; drafts stay preserved) */}
+        {!editingClosed &&
+          resumableDraft &&
           !draftSavedNotice &&
           !dismissedResumePrompt &&
           (activeTab === 'home' ||
@@ -774,21 +802,24 @@ export const HomeClient: React.FC<HomeClientProps> = ({
 
         {activeTab === 'catalog' && (
           <div className="space-y-4">
-            <div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('home')}
-                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>Back to Home</span>
-              </button>
-            </div>
+            {!christmasEventMode && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateTab('home')}
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span>Back to Home</span>
+                </button>
+              </div>
+            )}
             <FamilyCatalog
               participants={participants}
               groups={groups}
               currentParticipant={currentParticipant}
               editingClosed={editingClosed}
+              christmasEventMode={christmasEventMode}
               onSwitchParticipant={handleSwitchParticipant}
               onOpenSubmitWishlist={handleOpenSubmitWishlist}
               submissionSuccessNotification={submissionSuccessNotification}
@@ -802,10 +833,10 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             {editingClosed ? (
               <div className="max-w-lg mx-auto my-6 sm:my-10 bg-white rounded-2xl sm:rounded-3xl border border-amber-200 p-6 sm:p-8 shadow-sm text-center space-y-4">
                 <h1 className="text-xl sm:text-2xl font-black text-stone-900">
-                  {WISHLIST_EDITING_CLOSED_TITLE}
+                  {christmasEventMode ? CHRISTMAS_EVENT_MODE_TITLE : WISHLIST_EDITING_CLOSED_TITLE}
                 </h1>
                 <p className="text-sm text-stone-600 leading-relaxed">
-                  {WISHLIST_EDITING_CLOSED_MESSAGE}
+                  {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                   <button
@@ -815,13 +846,15 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                   >
                     View Wishlists
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigateTab('home')}
-                    className="min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-sm font-semibold transition-colors cursor-pointer"
-                  >
-                    Back to Home
-                  </button>
+                  {!christmasEventMode && (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigateTab('home')}
+                      className="min-h-[42px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-sm font-semibold transition-colors cursor-pointer"
+                    >
+                      Back to Home
+                    </button>
+                  )}
                 </div>
               </div>
             ) : isAuthorizedToEdit && currentParticipant ? (
@@ -853,11 +886,11 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => setActiveTab('home')}
+                onClick={() => handleNavigateTab(christmasEventMode ? 'catalog' : 'home')}
                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>Back to Home</span>
+                <span>{christmasEventMode ? 'Back to Wishlists' : 'Back to Home'}</span>
               </button>
             </div>
             <OrganizerDashboard
@@ -878,6 +911,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           isOpen={!!confirmingParticipant}
           participant={confirmingParticipant}
           editingClosed={editingClosed}
+          christmasEventMode={christmasEventMode}
           onClose={() => setConfirmingParticipant(null)}
           onConfirm={handleConfirmParticipantDialog}
         />

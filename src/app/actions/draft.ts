@@ -1,10 +1,7 @@
 'use server';
 
 import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/supabase/server';
-import {
-  isWishlistEditingClosed,
-  WISHLIST_EDITING_CLOSED_MESSAGE,
-} from '../../lib/constants/editing';
+import { getWishlistEditingState } from '../../lib/constants/editing';
 import {
   sanitizeDraftFields,
   WishlistDraftFields,
@@ -206,11 +203,12 @@ export interface SaveWishlistDraftInput extends Partial<WishlistDraftFields> {
 export async function saveWishlistDraftAction(
   input: SaveWishlistDraftInput
 ): Promise<SaveWishlistDraftResult> {
-  if (isWishlistEditingClosed()) {
+  const editingState = getWishlistEditingState();
+  if (editingState.isClosed) {
     return {
       success: false,
       code: 'VALIDATION_ERROR',
-      message: WISHLIST_EDITING_CLOSED_MESSAGE,
+      message: editingState.message,
     };
   }
   if (!input?.participantId || typeof input.participantId !== 'string') {
@@ -328,6 +326,14 @@ export async function saveWishlistDraftAction(
 export async function deleteWishlistDraftAction(
   participantId: string
 ): Promise<DeleteWishlistDraftResult> {
+  const editingState = getWishlistEditingState();
+  if (editingState.isClosed) {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: editingState.message,
+    };
+  }
   if (!participantId || typeof participantId !== 'string') {
     return { success: false, code: 'VALIDATION_ERROR', message: 'Participant identifier is required.' };
   }

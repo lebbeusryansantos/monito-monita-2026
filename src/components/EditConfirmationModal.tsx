@@ -14,6 +14,8 @@ import {
 import { Participant } from '../types';
 import { recordEditAcknowledgmentAction } from '../app/actions/wishlist';
 import {
+  CHRISTMAS_EVENT_MODE_MESSAGE,
+  CHRISTMAS_EVENT_MODE_TITLE,
   WISHLIST_EDITING_CLOSED_MESSAGE,
   WISHLIST_EDITING_CLOSED_TITLE,
   WISHLIST_EDITING_CLOSING_SOON_NOTICE,
@@ -23,6 +25,7 @@ interface EditConfirmationModalProps {
   isOpen: boolean;
   participant: Participant | null;
   editingClosed?: boolean;
+  christmasEventMode?: boolean;
   onClose: () => void;
   onConfirm: (participant: Participant, acknowledgmentType: 'self' | 'behalf') => void;
 }
@@ -31,6 +34,7 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
   isOpen,
   participant,
   editingClosed = false,
+  christmasEventMode = false,
   onClose,
   onConfirm,
 }) => {
@@ -102,10 +106,10 @@ export const EditConfirmationModal: React.FC<EditConfirmationModalProps> = ({
               id="editing-closed-dialog-title"
               className="text-xl font-black text-stone-900 leading-tight"
             >
-              {WISHLIST_EDITING_CLOSED_TITLE}
+              {christmasEventMode ? CHRISTMAS_EVENT_MODE_TITLE : WISHLIST_EDITING_CLOSED_TITLE}
             </h2>
             <p className="text-sm text-stone-600 leading-relaxed">
-              {WISHLIST_EDITING_CLOSED_MESSAGE}
+              {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
             </p>
           </div>
 

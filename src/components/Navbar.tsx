@@ -26,6 +26,8 @@ interface NavbarProps {
   onLogout: () => void;
   onOpenSubmitCard?: () => void;
   approvedCount: number;
+  editingClosed?: boolean;
+  christmasEventMode?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -35,6 +37,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   onOpenSubmitCard,
   approvedCount,
+  editingClosed = false,
+  christmasEventMode = false,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -88,9 +92,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const closeMenu = () => setMobileMenuOpen(false);
 
+  const defaultPrimaryTab: MainViewTab = christmasEventMode ? 'catalog' : 'home';
+
   const handleSelectHome = () => {
     closeMenu();
-    setActiveTab('home');
+    setActiveTab(defaultPrimaryTab);
   };
 
   const handleSelectCatalog = () => {
@@ -183,15 +189,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={handleSelectHome}
-                  aria-current={activeTab === 'home' ? 'page' : undefined}
+                  aria-current={activeTab === defaultPrimaryTab ? 'page' : undefined}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    activeTab === 'home'
+                    activeTab === defaultPrimaryTab
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                   }`}
                 >
-                  <Home className="w-4 h-4 shrink-0" />
-                  <span>Home</span>
+                  {christmasEventMode ? (
+                    <>
+                      <Gift className="w-4 h-4 shrink-0" />
+                      <span>Wishlists</span>
+                    </>
+                  ) : (
+                    <>
+                      <Home className="w-4 h-4 shrink-0" />
+                      <span>Home</span>
+                    </>
+                  )}
                 </button>
 
                 <Link
@@ -245,14 +260,23 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* MOBILE NAVIGATION CONTROLS (< 768px)                                  */}
             {/* ===================================================================== */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
-              {activeTab !== 'home' && (
+              {activeTab !== defaultPrimaryTab && (
                 <button
                   type="button"
                   onClick={handleSelectHome}
                   className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-[#0f4c3a] text-white text-xs font-bold whitespace-nowrap shadow-2xs cursor-pointer"
                 >
-                  <Home className="w-3.5 h-3.5 shrink-0" />
-                  <span>Home</span>
+                  {christmasEventMode ? (
+                    <>
+                      <Gift className="w-3.5 h-3.5 shrink-0" />
+                      <span>Wishlists</span>
+                    </>
+                  ) : (
+                    <>
+                      <Home className="w-3.5 h-3.5 shrink-0" />
+                      <span>Home</span>
+                    </>
+                  )}
                 </button>
               )}
 
@@ -282,31 +306,35 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="md:hidden border-t border-[#e5ded3] bg-white shadow-lg"
           >
             <div className="max-w-7xl mx-auto px-3 py-3 space-y-1.5">
-              <button
-                type="button"
-                onClick={handleSelectHome}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'home'
-                    ? 'bg-[#0f4c3a] text-white'
-                    : 'text-stone-800 hover:bg-[#FAF7F2]'
-                }`}
-              >
-                <Home className="w-4 h-4 shrink-0" />
-                <span>Home</span>
-              </button>
+              {!christmasEventMode && (
+                <button
+                  type="button"
+                  onClick={handleSelectHome}
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'home'
+                      ? 'bg-[#0f4c3a] text-white'
+                      : 'text-stone-800 hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <Home className="w-4 h-4 shrink-0" />
+                  <span>Home</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={handleSelectSubmit}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'submit'
-                    ? 'bg-[#991b1b] text-white'
-                    : 'text-stone-800 hover:bg-[#FAF7F2]'
-                }`}
-              >
-                <FileEdit className="w-4 h-4 shrink-0" />
-                <span>Submit / Edit Wishlist</span>
-              </button>
+              {!editingClosed && (
+                <button
+                  type="button"
+                  onClick={handleSelectSubmit}
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'submit'
+                      ? 'bg-[#991b1b] text-white'
+                      : 'text-stone-800 hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <FileEdit className="w-4 h-4 shrink-0" />
+                  <span>Submit / Edit Wishlist</span>
+                </button>
+              )}
 
               <button
                 type="button"

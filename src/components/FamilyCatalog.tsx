@@ -29,6 +29,9 @@ import { CatalogListView } from './CatalogListView';
 import { CatalogTableView } from './CatalogTableView';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
 import {
+  CHRISTMAS_EVENT_MODE_MESSAGE,
+  CHRISTMAS_EVENT_MODE_TITLE,
+  CHRISTMAS_EVENT_REOPEN_LABEL,
   WISHLIST_EDITING_CLOSED_MESSAGE,
   WISHLIST_EDITING_CLOSED_TITLE,
   WISHLIST_EDITING_CLOSING_SOON_NOTICE,
@@ -48,6 +51,7 @@ interface FamilyCatalogProps {
   groups: FamilyGroup[];
   currentParticipant?: Participant | null;
   editingClosed?: boolean;
+  christmasEventMode?: boolean;
   onSwitchParticipant?: () => void;
   onOpenSubmitWishlist: (participant?: Participant, acknowledgment?: 'self' | 'behalf') => void;
   submissionSuccessNotification?: {
@@ -63,6 +67,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   groups,
   currentParticipant,
   editingClosed = false,
+  christmasEventMode = false,
   onSwitchParticipant,
   onOpenSubmitWishlist,
   submissionSuccessNotification,
@@ -318,18 +323,20 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-center">
-            <button
-              type="button"
-              onClick={() => handleTriggerConfirmation(currentParticipant)}
-              className="px-4 py-2 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>
-                {currentParticipant.activeWishlist
-                  ? `Edit My Wish (${currentParticipant.name})`
-                  : `Submit Wish for ${currentParticipant.name}`}
-              </span>
-            </button>
+            {!editingClosed && (
+              <button
+                type="button"
+                onClick={() => handleTriggerConfirmation(currentParticipant)}
+                className="px-4 py-2 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {currentParticipant.activeWishlist
+                    ? `Edit My Wish (${currentParticipant.name})`
+                    : `Submit Wish for ${currentParticipant.name}`}
+                </span>
+              </button>
+            )}
             {onSwitchParticipant && (
               <button
                 type="button"
@@ -396,11 +403,15 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </div>
           <div className="space-y-1 min-w-0">
             <h2 className="text-sm font-extrabold text-amber-950 leading-snug">
-              {editingClosed ? WISHLIST_EDITING_CLOSED_TITLE : 'Important: Wishlist Changes'}
+              {editingClosed
+                ? christmasEventMode
+                  ? CHRISTMAS_EVENT_MODE_TITLE
+                  : WISHLIST_EDITING_CLOSED_TITLE
+                : 'Important: Wishlist Changes'}
             </h2>
             {editingClosed ? (
               <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
-                {WISHLIST_EDITING_CLOSED_MESSAGE}
+                {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
               </p>
             ) : (
               <>
@@ -575,26 +586,28 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                 : `${filteredParticipants.length} of ${totalParticipants} wishlists`}
             </span>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (currentParticipant) {
-                  handleTriggerConfirmation(currentParticipant);
-                } else {
-                  onOpenSubmitWishlist();
-                }
-              }}
-              className="min-h-[36px] px-3.5 py-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-colors shadow-2xs inline-flex items-center justify-center gap-1.5 cursor-pointer select-none touch-manipulation"
-            >
-              <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>
-                {currentParticipant
-                  ? currentParticipant.activeWishlist
-                    ? `Edit My Wish (${currentParticipant.name})`
-                    : `Submit Wish for ${currentParticipant.name}`
-                  : 'Submit / Edit My Wishlist'}
-              </span>
-            </button>
+            {!editingClosed && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentParticipant) {
+                    handleTriggerConfirmation(currentParticipant);
+                  } else {
+                    onOpenSubmitWishlist();
+                  }
+                }}
+                className="min-h-[36px] px-3.5 py-1.5 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs font-bold rounded-xl transition-colors shadow-2xs inline-flex items-center justify-center gap-1.5 cursor-pointer select-none touch-manipulation"
+              >
+                <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>
+                  {currentParticipant
+                    ? currentParticipant.activeWishlist
+                      ? `Edit My Wish (${currentParticipant.name})`
+                      : `Submit Wish for ${currentParticipant.name}`
+                    : 'Submit / Edit My Wishlist'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -684,14 +697,14 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
             participants={filteredParticipants}
             deadlineStatus={deadlineStatus}
             onSelectWishlist={(participant, item) => setActiveModalData({ participant, item })}
-            onEditOrSubmit={handleTriggerConfirmation}
+            onEditOrSubmit={editingClosed ? undefined : handleTriggerConfirmation}
           />
         ) : viewMode === 'table' ? (
           <CatalogTableView
             participants={filteredParticipants}
             deadlineStatus={deadlineStatus}
             onSelectWishlist={(participant, item) => setActiveModalData({ participant, item })}
-            onEditOrSubmit={handleTriggerConfirmation}
+            onEditOrSubmit={editingClosed ? undefined : handleTriggerConfirmation}
           />
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
@@ -704,7 +717,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   participant={p}
                   item={p.activeWishlist}
                   onClick={() => setActiveModalData({ participant: p, item: p.activeWishlist! })}
-                  onEditWishlist={(target) => handleTriggerConfirmation(target)}
+                  onEditWishlist={
+                    editingClosed ? undefined : (target) => handleTriggerConfirmation(target)
+                  }
                 />
               );
             }
@@ -746,24 +761,34 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                   </p>
                 </div>
 
-                {/* Direct Action for this participant (Features 1 & 2: opens confirmation modal) */}
-                <div className="pt-3 border-t border-stone-100 flex flex-col gap-2">
-                  <p className="text-xs font-medium text-stone-600 text-center leading-snug">
-                    Are you <span className="font-semibold text-stone-800">{p.name}</span>?
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerConfirmation(p)}
-                    aria-label={`Submit wishlist for ${p.name}`}
-                    className="w-full min-h-[44px] py-2.5 px-4 bg-[#FAF7F2] hover:bg-amber-100/75 active:bg-amber-100 text-stone-900 hover:text-amber-950 rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center shadow-2xs select-none [-webkit-user-select:none] [-webkit-touch-callout:none] touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
-                  >
-                    <Gift
-                      className="w-4 h-4 text-[#0f4c3a] shrink-0 pointer-events-none select-none"
-                      aria-hidden="true"
-                    />
-                    <span className="pointer-events-none select-none leading-tight">Submit My Wishlist</span>
-                  </button>
-                </div>
+                {/* Direct Action for this participant (hidden while editing is closed) */}
+                {editingClosed ? (
+                  <div className="pt-3 border-t border-stone-100 text-center">
+                    <p className="text-[11px] font-medium text-stone-500">
+                      {christmasEventMode
+                        ? `Submissions reopen ${CHRISTMAS_EVENT_REOPEN_LABEL}.`
+                        : 'Wishlist submissions are currently closed.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="pt-3 border-t border-stone-100 flex flex-col gap-2">
+                    <p className="text-xs font-medium text-stone-600 text-center leading-snug">
+                      Are you <span className="font-semibold text-stone-800">{p.name}</span>?
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerConfirmation(p)}
+                      aria-label={`Submit wishlist for ${p.name}`}
+                      className="w-full min-h-[44px] py-2.5 px-4 bg-[#FAF7F2] hover:bg-amber-100/75 active:bg-amber-100 text-stone-900 hover:text-amber-950 rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 border border-[#E7E0D5] hover:border-amber-300 cursor-pointer text-center shadow-2xs select-none [-webkit-user-select:none] [-webkit-touch-callout:none] touch-manipulation [-webkit-tap-highlight-color:transparent] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
+                    >
+                      <Gift
+                        className="w-4 h-4 text-[#0f4c3a] shrink-0 pointer-events-none select-none"
+                        aria-hidden="true"
+                      />
+                      <span className="pointer-events-none select-none leading-tight">Submit My Wishlist</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -804,10 +829,14 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           onClose={() => setActiveModalData(null)}
           participant={activeModalData.participant}
           item={activeModalData.item}
-          onEditWishlist={(participant) => {
-            setActiveModalData(null);
-            handleTriggerConfirmation(participant);
-          }}
+          onEditWishlist={
+            editingClosed
+              ? undefined
+              : (participant) => {
+                  setActiveModalData(null);
+                  handleTriggerConfirmation(participant);
+                }
+          }
         />
       )}
 
@@ -817,6 +846,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           isOpen={!!confirmingParticipant}
           participant={confirmingParticipant}
           editingClosed={editingClosed}
+          christmasEventMode={christmasEventMode}
           onClose={() => setConfirmingParticipant(null)}
           onConfirm={handleConfirmAction}
         />

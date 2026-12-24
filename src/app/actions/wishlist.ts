@@ -5,10 +5,7 @@ import { getSupabaseServerClient, isSupabaseServerConfigured } from '../../lib/s
 import { WishlistItem } from '../../types';
 import { isGeneralPreference, normalizeOptionalText } from '../../lib/utils/preference';
 import { isSubmissionLate } from '../../lib/constants/deadline';
-import {
-  isWishlistEditingClosed,
-  WISHLIST_EDITING_CLOSED_MESSAGE,
-} from '../../lib/constants/editing';
+import { getWishlistEditingState } from '../../lib/constants/editing';
 import { FAMILY_GROUPS } from '../../data/mockData';
 import { scheduleWishlistNotification } from '../../lib/notifications/wishlistNotifications';
 import {
@@ -70,8 +67,9 @@ export async function recordEditAcknowledgmentAction(
   participantId: string,
   acknowledgmentType: 'self' | 'behalf'
 ): Promise<{ success: boolean; message?: string; acknowledgedAt?: string }> {
-  if (isWishlistEditingClosed()) {
-    return { success: false, message: WISHLIST_EDITING_CLOSED_MESSAGE };
+  const editingState = getWishlistEditingState();
+  if (editingState.isClosed) {
+    return { success: false, message: editingState.message };
   }
   if (!participantId || !VALID_PARTICIPANT_IDS.has(participantId.trim())) {
     return { success: false, message: 'Invalid participant identifier.' };
@@ -464,15 +462,17 @@ export async function submitWishlistAction(
 ): Promise<SubmitWishlistResult> {
   const candidateUploadUrl = input.newlyUploadedImageUrl;
 
-  // Step 0: Server-side Editing Closure Guard (cannot be bypassed by direct requests or stale tabs)
-  if (isWishlistEditingClosed()) {
+  // Step 0: Server-side Editing Closure / Christmas Event Mode Guard
+  // Cannot be bypassed by direct requests, URL parameters, or stale browser sessions.
+  const editingState = getWishlistEditingState();
+  if (editingState.isClosed) {
     if (candidateUploadUrl && typeof input.participantId === 'string') {
       await cleanupUnusedUpload(input.participantId, candidateUploadUrl);
     }
     return {
       success: false,
       code: 'EDITING_CLOSED',
-      message: WISHLIST_EDITING_CLOSED_MESSAGE,
+      message: editingState.message,
     };
   }
 
@@ -1231,8 +1231,9 @@ export async function uploadWishlistImageAction(
   formData: FormData
 ): Promise<UploadWishlistImageResult> {
   try {
-    if (isWishlistEditingClosed()) {
-      return { success: false, error: WISHLIST_EDITING_CLOSED_MESSAGE };
+    const editingState = getWishlistEditingState();
+    if (editingState.isClosed) {
+      return { success: false, error: editingState.message };
     }
     const participantId = formData.get('participantId');
     if (!participantId || typeof participantId !== 'string') {
