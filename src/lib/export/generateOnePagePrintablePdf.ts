@@ -159,7 +159,10 @@ function formatPeso(amount: number): string {
 }
 
 function normalizeInlineText(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[\uFFFC\uFFFD\uFEFF\u200B-\u200D\u2060]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function formatGiftAndSpecifications(
