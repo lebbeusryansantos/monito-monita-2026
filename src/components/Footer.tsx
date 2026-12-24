@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { BookOpen, History } from 'lucide-react';
+import { BookOpen, History, Info } from 'lucide-react';
 import { FestiveDivider, ParolStarIcon } from './FestiveDecor';
 
 export const Footer: React.FC = () => {
@@ -45,6 +45,13 @@ export const Footer: React.FC = () => {
           aria-label="Footer Navigation"
           className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 pt-1"
         >
+          <Link
+            href="/about"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF6EE] hover:bg-emerald-50 border border-[#e5d9c5] hover:border-emerald-300 transition-colors"
+          >
+            <Info className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
+            <span>About</span>
+          </Link>
           <Link
             href="/rules"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF6EE] hover:bg-emerald-50 border border-[#e5d9c5] hover:border-emerald-300 transition-colors"

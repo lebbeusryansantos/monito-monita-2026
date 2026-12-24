@@ -10,6 +10,7 @@ import {
   LogOut,
   BookOpen,
   History,
+  Info,
   FileEdit,
   Menu,
   X,
@@ -185,12 +186,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Simplified to essential links so Homepage remains the obvious hub     */}
             {/* ===================================================================== */}
             <div className="hidden md:flex items-center gap-2 lg:gap-3 shrink-0">
-              <nav aria-label="Primary Navigation" className="flex items-center gap-1.5">
+              <nav aria-label="Primary Navigation" className="flex items-center gap-1 lg:gap-1.5">
                 <button
                   type="button"
                   onClick={handleSelectHome}
                   aria-current={activeTab === defaultPrimaryTab ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === defaultPrimaryTab
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
@@ -210,8 +211,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 <Link
+                  href="/about"
+                  className="inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
+                >
+                  <Info className="w-4 h-4 text-[#0f4c3a] shrink-0" />
+                  <span>About</span>
+                </Link>
+
+                <Link
                   href="/rules"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
+                  className="inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
                 >
                   <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Rulebook</span>
@@ -221,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={handleSelectOrganizer}
                   aria-current={activeTab === 'organizer' ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === 'organizer'
                       ? 'bg-stone-900 text-white shadow-xs'
                       : 'text-stone-600 hover:text-stone-950 hover:bg-stone-100'
@@ -361,6 +370,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
 
               <div className="my-1 border-t border-stone-100" />
+
+              <Link
+                href="/about"
+                onClick={closeMenu}
+                className="w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-stone-800 hover:bg-[#FAF7F2] transition-colors"
+              >
+                <Info className="w-4 h-4 text-[#0f4c3a] shrink-0" />
+                <span>About the Project</span>
+              </Link>
 
               <Link
                 href="/rules"

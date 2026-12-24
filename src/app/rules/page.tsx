@@ -76,8 +76,15 @@ export default function RulesPage() {
             {/* Quick Actions */}
             <div className="flex items-center gap-2 shrink-0">
               <Link
-                href="/updates"
+                href="/about"
                 className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#0f4c3a]" />
+                <span>About</span>
+              </Link>
+              <Link
+                href="/updates"
+                className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <History className="w-3.5 h-3.5 text-[#0f4c3a]" />
                 <span>Updates</span>
