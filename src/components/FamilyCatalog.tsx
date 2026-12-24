@@ -16,6 +16,7 @@ import {
   ArrowUpDown,
   RotateCcw,
   FileDown,
+  Printer,
   Loader2,
 } from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
@@ -82,7 +83,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     participant: Participant;
     item: WishlistItem;
   } | null>(null);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [downloadingPdfFormat, setDownloadingPdfFormat] = useState<'standard' | 'printable' | null>(
+    null
+  );
   const [pdfDownloadError, setPdfDownloadError] = useState<string | null>(null);
 
   // Edit / Submit confirmation dialog state (Features 1 & 2)
@@ -120,14 +123,21 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
     onOpenSubmitWishlist(participant, acknowledgmentType);
   };
 
-  // Download fresh public Complete Wishlist PDF (PDF only, strictly approved public data)
-  const handleDownloadPublicPdf = async () => {
-    if (isDownloadingPdf) return;
-    setIsDownloadingPdf(true);
+  // Download fresh public Complete Wishlist PDF (standard or one-page B&W printable)
+  const handleDownloadPublicPdf = async (format: 'standard' | 'printable') => {
+    if (downloadingPdfFormat !== null) return;
+    setDownloadingPdfFormat(format);
     setPdfDownloadError(null);
 
+    const endpoint =
+      format === 'printable' ? '/api/catalog/pdf/printable' : '/api/catalog/pdf';
+    let filename =
+      format === 'printable'
+        ? 'Monito_Monita_2026_One_Page_Printable_Wishlist.pdf'
+        : 'Monito_Monita_2026_Complete_Wishlist.pdf';
+
     try {
-      const res = await fetch('/api/catalog/pdf', {
+      const res = await fetch(endpoint, {
         method: 'GET',
         cache: 'no-store',
       });
@@ -141,7 +151,6 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
       }
 
       const disposition = res.headers.get('Content-Disposition');
-      let filename = 'Monito_Monita_2026_Complete_Wishlist.pdf';
       if (disposition) {
         const match = disposition.match(/filename="?([^"]+)"?/);
         if (match && match[1]) {
@@ -165,7 +174,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           : 'Could not generate the wishlist PDF right now. Please try again.';
       setPdfDownloadError(msg);
     } finally {
-      setIsDownloadingPdf(false);
+      setDownloadingPdfFormat(null);
     }
   };
 
@@ -398,7 +407,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         <div
           role="note"
           data-testid="catalog-wishlist-changes-warning"
-          className="lg:col-span-7 rounded-2xl bg-amber-50/90 border border-amber-300/80 p-4 shadow-2xs flex items-start gap-3 text-amber-950"
+          className="lg:col-span-5 rounded-2xl bg-amber-50/90 border border-amber-300/80 p-4 shadow-2xs flex items-start gap-3 text-amber-950"
         >
           <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
             <AlertTriangle className="w-5 h-5" aria-hidden="true" />
@@ -428,36 +437,68 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
           </div>
         </div>
 
-        {/* Public Complete Wishlist PDF Download Card */}
+        {/* Public Wishlist PDF Download Options Card */}
         <div
           data-testid="public-pdf-download-card"
-          className="lg:col-span-5 rounded-2xl bg-[#FFFDF9] border border-[#e5dac7] p-4 shadow-2xs flex flex-col justify-between gap-2.5"
+          className="lg:col-span-7 rounded-2xl bg-[#FFFDF9] border border-[#e5dac7] p-4 shadow-2xs flex flex-col justify-between gap-3"
         >
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={handleDownloadPublicPdf}
-              disabled={isDownloadingPdf}
-              data-testid="download-public-pdf-btn"
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white font-bold text-xs sm:text-sm transition-colors shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed select-none touch-manipulation [-webkit-tap-highlight-color:transparent]"
-            >
-              {isDownloadingPdf ? (
-                <>
-                  <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
-                  <span>Preparing Complete Wishlist PDF...</span>
-                </>
-              ) : (
-                <>
-                  <FileDown className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Download Complete Wishlist (PDF)</span>
-                </>
-              )}
-            </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Option 1: Existing Complete Wishlist (Standard PDF) */}
+            <div className="rounded-xl bg-white border border-[#e8dfd0] p-3 flex flex-col justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadPublicPdf('standard')}
+                disabled={downloadingPdfFormat !== null}
+                data-testid="download-public-pdf-btn"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] disabled:bg-stone-300 text-white font-bold text-xs transition-colors shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed select-none touch-manipulation [-webkit-tap-highlight-color:transparent]"
+              >
+                {downloadingPdfFormat === 'standard' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
+                    <span>Preparing Standard PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileDown className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Complete Wishlist (Standard PDF)</span>
+                  </>
+                )}
+              </button>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                Full multi-page layout grouped by family for comfortable screen and phone viewing.
+              </p>
+            </div>
 
-            <p className="text-[11px] sm:text-xs text-stone-600 leading-relaxed">
-              This list reflects the latest submitted wishlists. Please check with the gift recipient before purchasing, as wishlist information may change.
-            </p>
+            {/* Option 2: New One-Page Printable Wishlist (PDF) */}
+            <div className="rounded-xl bg-white border border-[#e8dfd0] p-3 flex flex-col justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadPublicPdf('printable')}
+                disabled={downloadingPdfFormat !== null}
+                data-testid="download-printable-pdf-btn"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white font-bold text-xs transition-colors shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed select-none touch-manipulation [-webkit-tap-highlight-color:transparent]"
+              >
+                {downloadingPdfFormat === 'printable' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 text-stone-200 animate-spin shrink-0" />
+                    <span>Preparing One-Page PDF...</span>
+                  </>
+                ) : (
+                  <>
+                    <Printer className="w-4 h-4 text-stone-200 shrink-0" />
+                    <span>One-Page Printable Wishlist (PDF)</span>
+                  </>
+                )}
+              </button>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                Compact black-and-white version, designed to fit on one Letter-sized page.
+              </p>
+            </div>
           </div>
+
+          <p className="text-[11px] text-stone-500 leading-relaxed">
+            Both PDFs reflect the latest submitted wishlists. Please check with the gift recipient before purchasing, as wishlist information may change.
+          </p>
 
           {pdfDownloadError && (
             <div
