@@ -2,7 +2,13 @@ import fs from 'fs';
 import path from 'path';
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
-import type { PublicChristmasExhibitData } from '../exhibit/christmasExhibit';
+import {
+  type PublicChristmasExhibitData,
+  type PublicChristmasExhibitEntry,
+  cleanExhibitText,
+  formatExhibitGiftLine,
+  formatExhibitPeso,
+} from '../exhibit/christmasExhibit';
 
 const FONT_FAMILY = 'LiberationSans';
 const FONT_REGULAR_FILE = 'LiberationSans-Regular.ttf';
@@ -12,26 +18,29 @@ const FONT_BOLD_FILE = 'LiberationSans-Bold.ttf';
 const PAGE_WIDTH_MM = 215.9;
 const PAGE_HEIGHT_MM = 279.4;
 
-// Printer-safe margins (~0.39 in sides, ~0.39 in top)
-const MARGIN_X_MM = 10.0;
-const MARGIN_TOP_MM = 10.0;
-const FOOTER_RULE_Y_MM = 266.8;
-const FOOTER_TEXT_Y_MM = 271.0;
-const TABLE_MAX_BOTTOM_Y_MM = FOOTER_RULE_Y_MM - 2.0;
+// Printer-safe minimal margins (~0.30 in sides, ~0.31 in top)
+const MARGIN_X_MM = 7.5;
+const MARGIN_TOP_MM = 8.0;
+const FOOTER_RULE_Y_MM = 268.2;
+const FOOTER_TEXT_Y_MM = 272.2;
+const TABLE_MAX_BOTTOM_Y_MM = FOOTER_RULE_Y_MM - 1.6;
 
 // Strictly monochrome palette (pure neutral grayscale only — zero color)
 const BLACK: [number, number, number] = [0, 0, 0];
-const DARK_GRAY: [number, number, number] = [60, 60, 60];
+const DARK_GRAY: [number, number, number] = [55, 55, 55];
 const BORDER_GRAY: [number, number, number] = [145, 145, 145];
 const ALT_ROW_GRAY: [number, number, number] = [248, 248, 248];
 const WHITE: [number, number, number] = [255, 255, 255];
 
-// Usable width = 215.9 - 2 * 10.0 = 195.9 mm (NO family group column)
+// Usable width = 215.9 - 2 * 7.5 = 200.9 mm (NO family group column; Gift — Description gets the most space)
 const COL_WIDTHS = {
-  recipient: 58.0,
-  pickedBy: 58.0,
-  giftGranted: 45.9,
-  excessPaid: 34.0,
+  recipient: 21.0,
+  pickedBy: 21.0,
+  giftAndDesc: 87.9,
+  price: 16.5,
+  excess: 15.5,
+  granted: 26.5,
+  paid: 12.5,
 } as const;
 
 interface ExhibitLayoutPreset {
@@ -44,50 +53,63 @@ interface ExhibitLayoutPreset {
   lineHeightFactor: number;
 }
 
+/**
+ * Ordered from most spacious/legible down to compact-yet-readable minimum.
+ * Never drops below 6.2pt body font so the printout remains clearly legible on paper.
+ */
 const READABLE_PRESETS: readonly ExhibitLayoutPreset[] = [
   {
-    name: 'editorial',
-    bodyFontSize: 9.2,
-    headFontSize: 9.0,
-    cellPaddingV: 1.7,
-    cellPaddingH: 2.2,
-    headPaddingV: 2.1,
-    lineHeightFactor: 1.15,
+    name: 'spacious',
+    bodyFontSize: 8.0,
+    headFontSize: 7.8,
+    cellPaddingV: 1.45,
+    cellPaddingH: 1.4,
+    headPaddingV: 1.8,
+    lineHeightFactor: 1.16,
   },
   {
     name: 'comfortable',
-    bodyFontSize: 8.6,
-    headFontSize: 8.5,
-    cellPaddingV: 1.45,
-    cellPaddingH: 2.0,
-    headPaddingV: 1.9,
-    lineHeightFactor: 1.14,
+    bodyFontSize: 7.6,
+    headFontSize: 7.5,
+    cellPaddingV: 1.25,
+    cellPaddingH: 1.35,
+    headPaddingV: 1.65,
+    lineHeightFactor: 1.15,
   },
   {
     name: 'balanced',
-    bodyFontSize: 8.0,
-    headFontSize: 8.0,
-    cellPaddingV: 1.2,
-    cellPaddingH: 1.8,
-    headPaddingV: 1.7,
-    lineHeightFactor: 1.12,
+    bodyFontSize: 7.2,
+    headFontSize: 7.2,
+    cellPaddingV: 1.05,
+    cellPaddingH: 1.25,
+    headPaddingV: 1.45,
+    lineHeightFactor: 1.13,
   },
   {
     name: 'compact',
-    bodyFontSize: 7.4,
-    headFontSize: 7.5,
-    cellPaddingV: 0.95,
-    cellPaddingH: 1.6,
-    headPaddingV: 1.5,
+    bodyFontSize: 6.9,
+    headFontSize: 7.0,
+    cellPaddingV: 0.9,
+    cellPaddingH: 1.2,
+    headPaddingV: 1.35,
+    lineHeightFactor: 1.12,
+  },
+  {
+    name: 'dense',
+    bodyFontSize: 6.5,
+    headFontSize: 6.7,
+    cellPaddingV: 0.72,
+    cellPaddingH: 1.1,
+    headPaddingV: 1.2,
     lineHeightFactor: 1.1,
   },
   {
     name: 'minimum-readable',
-    bodyFontSize: 6.8,
-    headFontSize: 7.0,
-    cellPaddingV: 0.75,
-    cellPaddingH: 1.4,
-    headPaddingV: 1.3,
+    bodyFontSize: 6.2,
+    headFontSize: 6.4,
+    cellPaddingV: 0.58,
+    cellPaddingH: 1.05,
+    headPaddingV: 1.1,
     lineHeightFactor: 1.08,
   },
 ];
@@ -136,11 +158,12 @@ function registerMonochromeFonts(doc: jsPDF): void {
   doc.setFont(FONT_FAMILY, 'normal');
 }
 
-function cleanName(value: string): string {
-  return value
-    .replace(/[\uFFFC\uFFFD\uFEFF\u200B-\u200D\u2060]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+function buildPdfGiftDescriptionCell(entry: PublicChristmasExhibitEntry): string {
+  const baseLine = formatExhibitGiftLine(entry.giftName, entry.giftDescription);
+  if (entry.quantity !== null && entry.quantity > 1 && entry.unitPrice !== null) {
+    return `${baseLine} (${entry.quantity} × ${formatExhibitPeso(entry.unitPrice)})`;
+  }
+  return baseLine;
 }
 
 interface JsPdfWithAutoTable extends jsPDF {
@@ -164,67 +187,68 @@ function renderExhibitAttempt(
 
   const rightEdge = PAGE_WIDTH_MM - MARGIN_X_MM;
 
-  // Minimalist Monochrome Header
-  const titleY = MARGIN_TOP_MM + 4.0;
+  // Compact Monochrome Header
+  const titleY = MARGIN_TOP_MM + 3.2;
   doc.setFont(FONT_FAMILY, 'bold');
-  doc.setFontSize(14);
+  doc.setFontSize(11.5);
   doc.setTextColor(...BLACK);
-  doc.text('Monito Monita 2026', MARGIN_X_MM, titleY);
+  doc.text('Monito Monita 2026 — Family Christmas Gift Exchange Exhibit', MARGIN_X_MM, titleY);
 
   doc.setFont(FONT_FAMILY, 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(6.8);
   doc.setTextColor(...DARK_GRAY);
   const generatedLabel = `Generated: ${data.generatedAtFormatted}`;
   doc.text(generatedLabel, rightEdge - doc.getTextWidth(generatedLabel), titleY);
 
-  const subtitleY = titleY + 4.8;
-  doc.setFont(FONT_FAMILY, 'bold');
-  doc.setFontSize(9.5);
+  const subtitleY = titleY + 3.9;
+  doc.setFont(FONT_FAMILY, 'normal');
+  doc.setFontSize(6.9);
   doc.setTextColor(...BLACK);
-  doc.text('Family Christmas Gift Exchange Exhibit', MARGIN_X_MM, subtitleY);
-
-  doc.setFont(FONT_FAMILY, 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(...DARK_GRAY);
-  const countLabel = `${data.totalParticipants} Participants`;
-  doc.text(countLabel, rightEdge - doc.getTextWidth(countLabel), subtitleY);
-
-  const legendY = subtitleY + 4.1;
-  doc.setFont(FONT_FAMILY, 'normal');
-  doc.setFontSize(7.3);
-  doc.setTextColor(...DARK_GRAY);
   doc.text(
-    'Granted: The gift was successfully given.  •  Paid: The excess amount was settled.',
+    `${data.totalParticipants} Participants  •  Budget: ₱500.00/member  •  Granted: Gift given  •  Paid: Excess settled`,
     MARGIN_X_MM,
-    legendY
+    subtitleY
   );
 
-  const headerRuleY = legendY + 2.2;
+  const headerRuleY = subtitleY + 1.9;
   doc.setDrawColor(...BLACK);
-  doc.setLineWidth(0.5);
+  doc.setLineWidth(0.45);
   doc.line(MARGIN_X_MM, headerRuleY, rightEdge, headerRuleY);
 
-  const tableBody: RowInput[] = data.entries.map((entry) => [
-    cleanName(entry.recipientName),
-    cleanName(entry.pickedByName),
-    {
-      content: entry.giftGrantedLabel,
-      styles: {
-        fontStyle: entry.giftGrantedKey === 'granted' ? 'bold' : 'normal',
-        textColor: entry.giftGrantedKey === 'granted' ? BLACK : DARK_GRAY,
+  const tableBody: RowInput[] = data.entries.map((entry) => {
+    const hasExcess = (entry.excessAmount ?? 0) > 0;
+
+    return [
+      cleanExhibitText(entry.recipientName),
+      cleanExhibitText(entry.pickedByName),
+      buildPdfGiftDescriptionCell(entry),
+      formatExhibitPeso(entry.totalPrice),
+      {
+        content: formatExhibitPeso(entry.excessAmount),
+        styles: {
+          fontStyle: hasExcess ? 'bold' : 'normal',
+          textColor: hasExcess ? BLACK : DARK_GRAY,
+        },
       },
-    },
-    {
-      content: entry.excessPaymentLabel,
-      styles: {
-        fontStyle: 'bold',
-        textColor: BLACK,
+      {
+        content: entry.giftGrantedLabel,
+        styles: {
+          fontStyle: entry.giftGrantedKey === 'granted' ? 'bold' : 'normal',
+          textColor: entry.giftGrantedKey === 'granted' ? BLACK : DARK_GRAY,
+        },
       },
-    },
-  ]);
+      {
+        content: entry.excessPaymentLabel,
+        styles: {
+          fontStyle: 'bold',
+          textColor: BLACK,
+        },
+      },
+    ];
+  });
 
   autoTable(doc, {
-    startY: headerRuleY + 2.0,
+    startY: headerRuleY + 1.4,
     margin: {
       left: MARGIN_X_MM,
       right: MARGIN_X_MM,
@@ -235,7 +259,9 @@ function renderExhibitAttempt(
     showHead: 'firstPage',
     rowPageBreak: 'avoid',
     theme: 'grid',
-    head: [['Recipient', 'Gift Picked By', 'Gift Granted', 'Excess Paid']],
+    head: [
+      ['Recipient', 'Picked By', 'Gift — Description', 'Price', 'Excess', 'Granted', 'Paid'],
+    ],
     body: tableBody,
     styles: {
       font: FONT_FAMILY,
@@ -243,14 +269,14 @@ function renderExhibitAttempt(
       textColor: BLACK,
       fillColor: WHITE,
       lineColor: BORDER_GRAY,
-      lineWidth: 0.2,
+      lineWidth: 0.18,
       cellPadding: {
         top: preset.cellPaddingV,
         bottom: preset.cellPaddingV,
         left: preset.cellPaddingH,
         right: preset.cellPaddingH,
       },
-      valign: 'middle',
+      valign: 'top',
       overflow: 'linebreak',
       minCellHeight: 0,
     },
@@ -277,12 +303,19 @@ function renderExhibitAttempt(
     columnStyles: {
       0: { cellWidth: COL_WIDTHS.recipient, fontStyle: 'bold', halign: 'left' },
       1: { cellWidth: COL_WIDTHS.pickedBy, halign: 'left' },
-      2: { cellWidth: COL_WIDTHS.giftGranted, halign: 'center' },
-      3: { cellWidth: COL_WIDTHS.excessPaid, halign: 'center' },
+      2: { cellWidth: COL_WIDTHS.giftAndDesc, halign: 'left' },
+      3: { cellWidth: COL_WIDTHS.price, fontStyle: 'bold', halign: 'right' },
+      4: { cellWidth: COL_WIDTHS.excess, halign: 'right' },
+      5: { cellWidth: COL_WIDTHS.granted, halign: 'center' },
+      6: { cellWidth: COL_WIDTHS.paid, halign: 'center' },
     },
     didParseCell: (hookData) => {
-      if (hookData.section === 'head' && hookData.column.index >= 2) {
-        hookData.cell.styles.halign = 'center';
+      if (hookData.section === 'head') {
+        if (hookData.column.index === 3 || hookData.column.index === 4) {
+          hookData.cell.styles.halign = 'right';
+        } else if (hookData.column.index === 5 || hookData.column.index === 6) {
+          hookData.cell.styles.halign = 'center';
+        }
       }
     },
     willDrawPage: () => {
@@ -291,7 +324,7 @@ function renderExhibitAttempt(
     didDrawCell: (hookData) => {
       if (hookData.section === 'head') {
         doc.setDrawColor(...BLACK);
-        doc.setLineWidth(0.5);
+        doc.setLineWidth(0.45);
         doc.line(
           hookData.cell.x,
           hookData.cell.y + hookData.cell.height,
@@ -312,10 +345,10 @@ function renderExhibitAttempt(
   doc.line(MARGIN_X_MM, FOOTER_RULE_Y_MM, rightEdge, FOOTER_RULE_Y_MM);
 
   doc.setFont(FONT_FAMILY, 'normal');
-  doc.setFontSize(7.0);
+  doc.setFontSize(6.5);
   doc.setTextColor(...DARK_GRAY);
   doc.text(
-    `Monito Monita 2026 • Family Christmas Gift Exchange Exhibit • Generated ${data.generatedAtFormatted}`,
+    `Monito Monita 2026 • Family Christmas Gift Exchange Exhibit (B&W US Letter) • Generated ${data.generatedAtFormatted}`,
     MARGIN_X_MM,
     FOOTER_TEXT_Y_MM
   );
@@ -330,11 +363,12 @@ function renderExhibitAttempt(
 
 /**
  * Generates the strictly ONE-PAGE, US Letter Portrait (8.5 × 11 in), black-and-white
- * Christmas 2026 Exhibit PDF.
+ * Christmas 2026 Exhibit PDF including Recipient, Picked By, Gift — Description,
+ * Price, Excess, Granted, and Paid.
  *
  * Guarantees:
  * - Always US Letter Portrait (612 × 792 pt / 8.5 × 11 in).
- * - Strictly 1 page maximum with zero participant omissions or name truncation.
+ * - Strictly 1 page maximum with zero participant omissions or silent truncation.
  * - Pure black & white only; NO family group column; NO private organizer data or audit logs.
  */
 export async function generateChristmasExhibitPdf(
@@ -360,6 +394,6 @@ export async function generateChristmasExhibitPdf(
   }
 
   throw new ExhibitOnePageOverflowError(
-    'The Christmas 2026 Exhibit entries could not fit legibly on a single Letter-sized page.'
+    'The expanded Christmas 2026 Exhibit entries could not fit legibly onto a single Letter-sized page without sacrificing readability.'
   );
 }

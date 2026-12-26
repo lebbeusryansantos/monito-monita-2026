@@ -19,6 +19,12 @@ export interface PublicChristmasExhibitEntry {
   recipientName: string;
   pickedByName: string;
   hasRecordedPicker: boolean;
+  giftName: string | null;
+  giftDescription: string | null;
+  unitPrice: number | null;
+  quantity: number | null;
+  totalPrice: number | null;
+  excessAmount: number | null;
   giftGrantedKey: ExhibitGrantedKey;
   giftGrantedLabel: string;
   excessPaymentLabel: 'Paid';
@@ -55,6 +61,61 @@ export interface RawExhibitTrackingRow {
   picker_id: string | null;
   fulfillment_status: string | null;
   organizer_outcome: string | null;
+}
+
+/**
+ * Minimal approved public wishlist projection from `public.wishlists`.
+ * Intentionally excludes `id`, `organizer_note`, `notes`, `submitted_at`,
+ * `updated_at`, and `editor_acknowledgment`.
+ */
+export interface RawExhibitWishlistRow {
+  participant_id: string;
+  gift_name: string;
+  specifications: string | null;
+  unit_price: number | string;
+  quantity: number | string;
+  total_cost: number | string;
+  excess: number | string | null;
+  is_surprise: boolean;
+}
+
+export function cleanExhibitText(value: string | null | undefined): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\uFFFC\uFFFD\uFEFF\u200B-\u200D\u2060]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function formatExhibitPeso(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return '—';
+  }
+  const safe = Math.max(0, amount);
+  return `₱${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatExhibitGiftLine(
+  giftName: string | null,
+  giftDescription: string | null
+): string {
+  const cleanName = cleanExhibitText(giftName);
+  if (!cleanName) return 'Not Recorded';
+
+  const cleanDesc = cleanExhibitText(giftDescription);
+  if (
+    !cleanDesc ||
+    cleanDesc === '—' ||
+    cleanDesc === '-' ||
+    cleanDesc.toLowerCase() === cleanName.toLowerCase()
+  ) {
+    return cleanName;
+  }
+
+  return `${cleanName} — ${cleanDesc}`;
 }
 
 export function formatExhibitManilaTimestamp(date: Date = new Date()): {
@@ -120,6 +181,13 @@ export function resolveExhibitGrantedStatus(
   }
 }
 
+function parseFiniteNonNegative(raw: number | string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const parsed = typeof raw === 'number' ? raw : Number.parseFloat(String(raw));
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(0, parsed);
+}
+
 /**
  * Pure projection transforming minimal DB rows into the strictly public exhibit payload.
  * Strips all IDs, family group identifiers, and administrative metadata.
@@ -128,6 +196,7 @@ export function projectPublicChristmasExhibit(params: {
   groups: readonly RawExhibitGroupOrderRow[];
   participants: readonly RawExhibitParticipantRow[];
   trackingRows: readonly RawExhibitTrackingRow[];
+  wishlistRows?: readonly RawExhibitWishlistRow[];
   dataSource: 'supabase' | 'fallback';
   now?: Date;
 }): PublicChristmasExhibitData {
@@ -158,11 +227,18 @@ export function projectPublicChristmasExhibit(params: {
     trackingByRecipientId.set(row.recipient_id, row);
   }
 
+  const wishlistByParticipantId = new Map<string, RawExhibitWishlistRow>();
+  for (const row of params.wishlistRows || []) {
+    wishlistByParticipantId.set(row.participant_id, row);
+  }
+
   let grantedCount = 0;
   let recordedPickerCount = 0;
 
   const entries: PublicChristmasExhibitEntry[] = sortedParticipants.map((participant) => {
     const tracking = trackingByRecipientId.get(participant.id);
+    const wishlist = wishlistByParticipantId.get(participant.id);
+
     const resolvedPickerName =
       tracking?.picker_id && nameByParticipantId.has(tracking.picker_id)
         ? nameByParticipantId.get(tracking.picker_id)!
@@ -181,10 +257,51 @@ export function projectPublicChristmasExhibit(params: {
       grantedCount += 1;
     }
 
+    const rawGiftName = wishlist ? cleanExhibitText(wishlist.gift_name) : '';
+    const giftName =
+      rawGiftName.length > 0
+        ? wishlist?.is_surprise && !rawGiftName.toLowerCase().includes('surprise')
+          ? `${rawGiftName} (Surprise)`
+          : rawGiftName
+        : null;
+
+    const rawSpec = wishlist ? cleanExhibitText(wishlist.specifications) : '';
+    const giftDescription =
+      rawSpec.length > 0 &&
+      rawSpec !== '—' &&
+      rawSpec !== '-' &&
+      (!giftName || rawSpec.toLowerCase() !== giftName.toLowerCase())
+        ? rawSpec
+        : null;
+
+    const unitPrice = wishlist ? parseFiniteNonNegative(wishlist.unit_price) : null;
+    const rawQty = wishlist ? parseFiniteNonNegative(wishlist.quantity) : null;
+    const quantity = rawQty !== null && rawQty >= 1 ? Math.floor(rawQty) : wishlist ? 1 : null;
+    const dbTotal = wishlist ? parseFiniteNonNegative(wishlist.total_cost) : null;
+    const totalPrice =
+      dbTotal !== null
+        ? dbTotal
+        : unitPrice !== null && quantity !== null
+        ? Math.round(unitPrice * quantity * 100) / 100
+        : null;
+    const dbExcess = wishlist ? parseFiniteNonNegative(wishlist.excess) : null;
+    const excessAmount =
+      dbExcess !== null
+        ? dbExcess
+        : totalPrice !== null
+        ? Math.max(0, Math.round((totalPrice - 500) * 100) / 100)
+        : null;
+
     return {
       recipientName: participant.name,
       pickedByName: resolvedPickerName ?? 'Not Recorded',
       hasRecordedPicker,
+      giftName,
+      giftDescription,
+      unitPrice,
+      quantity,
+      totalPrice,
+      excessAmount,
       giftGrantedKey: grantedStatus.key,
       giftGrantedLabel: grantedStatus.label,
       excessPaymentLabel: 'Paid',

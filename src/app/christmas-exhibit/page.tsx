@@ -25,7 +25,10 @@ import { BackToTopButton } from '../../components/BackToTopButton';
 import { ChristmasExhibitPdfButton } from '../../components/ChristmasExhibitPdfButton';
 import { POST_CHRISTMAS_EVALUATION_URL } from '../../lib/constants/links';
 import { loadPublicChristmasExhibitData } from '../../lib/exhibit/christmasExhibitServer';
-import type { ExhibitGrantedKey } from '../../lib/exhibit/christmasExhibit';
+import {
+  type ExhibitGrantedKey,
+  formatExhibitPeso,
+} from '../../lib/exhibit/christmasExhibit';
 
 export const instant = false;
 
@@ -87,7 +90,7 @@ export default async function ChristmasExhibitPage() {
 
       {/* Compact Sticky Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#e5ded3] shadow-xs">
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-14 sm:h-16 gap-3">
             <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#991b1b] to-[#7f1d1d] flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform shrink-0">
@@ -144,7 +147,7 @@ export default async function ChristmasExhibitPage() {
       </header>
 
       {/* Main Exhibit Content */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8">
         {/* Celebratory, Restrained Exhibit Hero */}
         <section
           aria-labelledby="exhibit-heading"
@@ -180,8 +183,8 @@ export default async function ChristmasExhibitPage() {
             <div className="pt-2">
               <ChristmasExhibitPdfButton variant="hero" />
               <p className="text-[11px] text-emerald-100/80 mt-2">
-                Black-and-white US Letter portrait PDF designed to fit all {exhibit.totalParticipants}{' '}
-                participants cleanly on a single page.
+                Black-and-white US Letter portrait PDF with gifts, descriptions, prices, excess
+                amounts, and statuses for all {exhibit.totalParticipants} participants on one page.
               </p>
             </div>
           </div>
@@ -192,10 +195,10 @@ export default async function ChristmasExhibitPage() {
           />
         </section>
 
-        {/* Concise Status Legend */}
+        {/* Concise Status & Budget Legend */}
         <section
           aria-label="Exhibit Status Legend"
-          className="rounded-2xl bg-[#FFFDF9] border border-[#e6dac6] px-4 py-3.5 sm:px-6 sm:py-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-stone-700"
+          className="rounded-2xl bg-[#FFFDF9] border border-[#e6dac6] px-4 py-3.5 sm:px-6 sm:py-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs sm:text-sm text-stone-700"
         >
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <div className="inline-flex items-center gap-2">
@@ -216,11 +219,11 @@ export default async function ChristmasExhibitPage() {
           </div>
 
           <span className="text-xs font-semibold text-stone-500 whitespace-nowrap tabular-nums">
-            {exhibit.totalParticipants} Participants
+            {exhibit.totalParticipants} Participants · ₱500.00 Budget Cap
           </span>
         </section>
 
-        {/* Completed Gift Exchange Outcome Table (Desktop/Tablet) & Stacked Cards (Mobile) */}
+        {/* Completed Gift Exchange Outcome Table (Desktop) & Stacked Cards (Tablet/Mobile) */}
         <section
           aria-labelledby="exhibit-roster-heading"
           className="relative overflow-hidden bg-white rounded-2xl sm:rounded-3xl border border-[#e5ded3] shadow-xs"
@@ -238,124 +241,223 @@ export default async function ChristmasExhibitPage() {
               2026 Gift Exchange Outcomes
             </h2>
             <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
-              Every participant, who picked their gift, whether the gift was granted, and settled excess payment status.
+              Every participant, who picked their gift, the gift and its description, recorded
+              price, excess amount, gift status, and excess payment status.
             </p>
           </div>
 
-          {/* Desktop & Tablet Table View (sm and above) */}
-          <div className="hidden sm:block overflow-x-auto">
+          {/* Desktop Table View (lg and above) */}
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left border-collapse" data-testid="christmas-exhibit-table">
               <thead>
-                <tr className="bg-[#FAF7F2] border-b border-[#e5ded3] text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-stone-600">
-                  <th scope="col" className="py-3.5 pl-6 pr-3">
+                <tr className="bg-[#FAF7F2] border-b border-[#e5ded3] text-[11px] font-extrabold uppercase tracking-wider text-stone-600">
+                  <th scope="col" className="py-3.5 pl-6 pr-3 whitespace-nowrap">
                     Recipient
                   </th>
-                  <th scope="col" className="py-3.5 px-3">
+                  <th scope="col" className="py-3.5 px-3 whitespace-nowrap">
                     Gift Picked By
                   </th>
                   <th scope="col" className="py-3.5 px-3">
-                    Gift Granted
+                    Gift / Description
                   </th>
-                  <th scope="col" className="py-3.5 pl-3 pr-6 text-right">
+                  <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">
+                    Price
+                  </th>
+                  <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">
+                    Excess
+                  </th>
+                  <th scope="col" className="py-3.5 px-3 whitespace-nowrap">
+                    Gift Status
+                  </th>
+                  <th scope="col" className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
                     Excess Payment
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f0eae0] text-sm">
-                {exhibit.entries.map((entry, idx) => (
-                  <tr
-                    key={`${entry.recipientName}-${idx}`}
-                    className={idx % 2 === 1 ? 'bg-[#FAF7F2]/45' : 'bg-white'}
-                  >
-                    <td className="py-3.5 pl-6 pr-3 font-extrabold text-stone-900">
+                {exhibit.entries.map((entry, idx) => {
+                  const hasExcess = (entry.excessAmount ?? 0) > 0;
+                  const showMultiQty =
+                    entry.quantity !== null && entry.quantity > 1 && entry.unitPrice !== null;
+
+                  return (
+                    <tr
+                      key={`${entry.recipientName}-${idx}`}
+                      className={idx % 2 === 1 ? 'bg-[#FAF7F2]/45' : 'bg-white'}
+                    >
+                      <td className="py-3.5 pl-6 pr-3 font-extrabold text-stone-900 whitespace-nowrap align-top">
+                        {entry.recipientName}
+                      </td>
+                      <td className="py-3.5 px-3 font-semibold text-stone-700 whitespace-nowrap align-top">
+                        {entry.hasRecordedPicker ? (
+                          entry.pickedByName
+                        ) : (
+                          <span className="text-stone-400 italic font-normal">
+                            {entry.pickedByName}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 text-[13px] leading-relaxed text-stone-700 align-top max-w-md">
+                        {entry.giftName ? (
+                          <>
+                            <span className="font-bold text-stone-900">{entry.giftName}</span>
+                            {entry.giftDescription && (
+                              <>
+                                <span className="text-stone-400"> — </span>
+                                <span className="text-stone-600">{entry.giftDescription}</span>
+                              </>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-stone-400 italic">Not Recorded</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap align-top tabular-nums">
+                        <span className="font-bold text-stone-900 block">
+                          {formatExhibitPeso(entry.totalPrice)}
+                        </span>
+                        {showMultiQty && (
+                          <span className="text-[11px] text-stone-500 block">
+                            {entry.quantity} × {formatExhibitPeso(entry.unitPrice)}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={`py-3.5 px-3 text-right whitespace-nowrap align-top tabular-nums ${
+                          hasExcess ? 'font-bold text-stone-900' : 'text-stone-500'
+                        }`}
+                      >
+                        {formatExhibitPeso(entry.excessAmount)}
+                      </td>
+                      <td className="py-3.5 px-3 align-top">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${getGrantedBadgeStyle(
+                            entry.giftGrantedKey
+                          )}`}
+                        >
+                          <GrantedBadgeIcon statusKey={entry.giftGrantedKey} />
+                          <span>{entry.giftGrantedLabel}</span>
+                        </span>
+                      </td>
+                      <td className="py-3.5 pl-3 pr-6 text-right align-top">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-[#0f4c3a] border border-emerald-200 whitespace-nowrap">
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{entry.excessPaymentLabel}</span>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile & Tablet Card List View (< 1024px) — Zero horizontal scroll */}
+          <div
+            className="lg:hidden divide-y divide-[#ebe3d6]"
+            data-testid="christmas-exhibit-mobile-list"
+          >
+            {exhibit.entries.map((entry, idx) => {
+              const hasExcess = (entry.excessAmount ?? 0) > 0;
+              const showMultiQty =
+                entry.quantity !== null && entry.quantity > 1 && entry.unitPrice !== null;
+
+              return (
+                <article
+                  key={`${entry.recipientName}-mobile-${idx}`}
+                  className={`p-4 sm:p-5 space-y-3 ${idx % 2 === 1 ? 'bg-[#FAF7F2]/55' : 'bg-white'}`}
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-base font-extrabold text-stone-900 leading-snug">
                       {entry.recipientName}
-                    </td>
-                    <td className="py-3.5 px-3 font-semibold text-stone-700">
-                      {entry.hasRecordedPicker ? (
-                        entry.pickedByName
-                      ) : (
-                        <span className="text-stone-400 italic font-normal">
-                          {entry.pickedByName}
+                    </h3>
+                    <div className="text-xs text-stone-600">
+                      <span className="text-stone-500">Picked by </span>
+                      <span
+                        className={
+                          entry.hasRecordedPicker
+                            ? 'font-bold text-stone-900'
+                            : 'italic text-stone-400'
+                        }
+                      >
+                        {entry.pickedByName}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Gift / Description */}
+                  <div className="rounded-xl bg-[#FAF7F2]/90 border border-[#ebe3d6] px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed">
+                    {entry.giftName ? (
+                      <>
+                        <span className="font-bold text-stone-900">{entry.giftName}</span>
+                        {entry.giftDescription && (
+                          <>
+                            <span className="text-stone-400"> — </span>
+                            <span className="text-stone-600">{entry.giftDescription}</span>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-stone-400 italic">Not Recorded</span>
+                    )}
+                  </div>
+
+                  {/* Price & Excess Amount */}
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-xl bg-stone-50/90 border border-stone-200/80 px-3 py-2">
+                      <span className="text-[11px] font-semibold text-stone-500 block">Price</span>
+                      <span className="font-extrabold text-stone-900 tabular-nums">
+                        {formatExhibitPeso(entry.totalPrice)}
+                      </span>
+                      {showMultiQty && (
+                        <span className="text-[10px] text-stone-500 block tabular-nums">
+                          {entry.quantity} × {formatExhibitPeso(entry.unitPrice)}
                         </span>
                       )}
-                    </td>
-                    <td className="py-3.5 px-3">
+                    </div>
+                    <div className="rounded-xl bg-stone-50/90 border border-stone-200/80 px-3 py-2">
+                      <span className="text-[11px] font-semibold text-stone-500 block">Excess</span>
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${getGrantedBadgeStyle(
+                        className={`tabular-nums ${
+                          hasExcess ? 'font-extrabold text-stone-900' : 'font-semibold text-stone-500'
+                        }`}
+                      >
+                        {formatExhibitPeso(entry.excessAmount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Gift Status & Excess Payment Status */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-[11px] text-stone-500">Gift:</span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${getGrantedBadgeStyle(
                           entry.giftGrantedKey
                         )}`}
                       >
                         <GrantedBadgeIcon statusKey={entry.giftGrantedKey} />
                         <span>{entry.giftGrantedLabel}</span>
                       </span>
-                    </td>
-                    <td className="py-3.5 pl-3 pr-6 text-right">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-[#0f4c3a] border border-emerald-200 whitespace-nowrap">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" aria-hidden="true" />
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-[11px] text-stone-500">Excess Payment:</span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-[#0f4c3a] border border-emerald-200">
+                        <CheckCircle2
+                          className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0"
+                          aria-hidden="true"
+                        />
                         <span>{entry.excessPaymentLabel}</span>
                       </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Card List View (< 640px) — Zero horizontal scroll */}
-          <div
-            className="sm:hidden divide-y divide-[#ebe3d6]"
-            data-testid="christmas-exhibit-mobile-list"
-          >
-            {exhibit.entries.map((entry, idx) => (
-              <article
-                key={`${entry.recipientName}-mobile-${idx}`}
-                className={`p-4 space-y-2.5 ${idx % 2 === 1 ? 'bg-[#FAF7F2]/55' : 'bg-white'}`}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-base font-extrabold text-stone-900 leading-snug">
-                    {entry.recipientName}
-                  </h3>
-                  <span className="text-[11px] font-medium text-stone-500 shrink-0">
-                    Recipient
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-xs text-stone-600">
-                  <span className="text-stone-500">Gift Picked By</span>
-                  <span
-                    className={
-                      entry.hasRecordedPicker
-                        ? 'font-bold text-stone-900'
-                        : 'italic text-stone-400'
-                    }
-                  >
-                    {entry.pickedByName}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="inline-flex items-center gap-1.5">
-                    <span className="text-[11px] text-stone-500">Gift:</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${getGrantedBadgeStyle(
-                        entry.giftGrantedKey
-                      )}`}
-                    >
-                      <GrantedBadgeIcon statusKey={entry.giftGrantedKey} />
-                      <span>{entry.giftGrantedLabel}</span>
-                    </span>
+                    </div>
                   </div>
-
-                  <div className="inline-flex items-center gap-1.5">
-                    <span className="text-[11px] text-stone-500">Excess:</span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-[#0f4c3a] border border-emerald-200">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" aria-hidden="true" />
-                      <span>{entry.excessPaymentLabel}</span>
-                    </span>
-                  </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         </section>
 
