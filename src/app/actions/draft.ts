@@ -130,6 +130,14 @@ function mapRowToDraft(row: WishlistDraftDbRow): WishlistDraftRecord {
 export async function getWishlistDraftAction(
   participantId: string
 ): Promise<GetWishlistDraftResult> {
+  const editingState = getWishlistEditingState();
+  if (editingState.isClosed) {
+    return {
+      success: false,
+      code: 'VALIDATION_ERROR',
+      message: editingState.message,
+    };
+  }
   if (!participantId || typeof participantId !== 'string') {
     return { success: false, code: 'VALIDATION_ERROR', message: 'Participant identifier is required.' };
   }

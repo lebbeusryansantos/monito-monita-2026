@@ -76,15 +76,22 @@ export default function RulesPage() {
             {/* Quick Actions */}
             <div className="flex items-center gap-2 shrink-0">
               <Link
+                href="/christmas-exhibit"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f4c3a] hover:text-white bg-emerald-50 hover:bg-[#0f4c3a] px-3 py-2 rounded-xl border border-emerald-200 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>2026 Exhibit</span>
+              </Link>
+              <Link
                 href="/about"
-                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#0f4c3a]" />
                 <span>About</span>
               </Link>
               <Link
                 href="/updates"
-                className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <History className="w-3.5 h-3.5 text-[#0f4c3a]" />
                 <span>Updates</span>
@@ -679,11 +686,11 @@ export default function RulesPage() {
             <span>Back to Family Catalog</span>
           </Link>
           <Link
-            href="/?tab=submit"
+            href="/christmas-exhibit"
             className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-stone-50 text-stone-800 text-xs sm:text-sm font-bold rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center"
           >
-            <Gift className="w-4 h-4 text-[#991b1b]" />
-            <span>Submit or Edit My Wishlist</span>
+            <Sparkles className="w-4 h-4 text-[#0f4c3a]" />
+            <span>View Christmas 2026 Exhibit</span>
           </Link>
         </div>
       </main>

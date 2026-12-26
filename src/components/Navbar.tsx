@@ -11,6 +11,7 @@ import {
   BookOpen,
   History,
   Info,
+  Award,
   FileEdit,
   Menu,
   X,
@@ -28,6 +29,7 @@ interface NavbarProps {
   onOpenSubmitCard?: () => void;
   approvedCount: number;
   editingClosed?: boolean;
+  archiveMode?: boolean;
   christmasEventMode?: boolean;
 }
 
@@ -39,6 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSubmitCard,
   approvedCount,
   editingClosed = false,
+  archiveMode = false,
   christmasEventMode = false,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -93,7 +96,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const closeMenu = () => setMobileMenuOpen(false);
 
-  const defaultPrimaryTab: MainViewTab = christmasEventMode ? 'catalog' : 'home';
+  const isCatalogPrimary = archiveMode || christmasEventMode;
+  const defaultPrimaryTab: MainViewTab = isCatalogPrimary ? 'catalog' : 'home';
 
   const handleSelectHome = () => {
     closeMenu();
@@ -131,15 +135,24 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 mx-auto md:mx-0 min-w-0">
           <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">
-            <strong>Monito Monita 2026</strong> • Cap: <strong>₱500</strong> •{' '}
-            <span className="hidden sm:inline">
-              Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> •{' '}
-            </span>
-            Revelation: <strong>Dec 25</strong>
+            <strong>Monito Monita 2026</strong> •{' '}
+            {archiveMode ? (
+              <>
+                <strong>Public Christmas Archive</strong> • Cap: <strong>₱500</strong>
+              </>
+            ) : (
+              <>
+                Cap: <strong>₱500</strong> •{' '}
+                <span className="hidden sm:inline">
+                  Deadline: <strong>{SUBMISSION_DEADLINE_MONTH_DAY}</strong> •{' '}
+                </span>
+                Revelation: <strong>Dec 25</strong>
+              </>
+            )}
           </span>
         </div>
         <div className="hidden md:flex items-center gap-3 text-emerald-100 text-xs shrink-0">
-          <span>Physical Draw Preserved</span>
+          <span>{archiveMode ? 'Read-Only 2026 Record' : 'Physical Draw Preserved'}</span>
           <span>•</span>
           <span className="text-amber-300 font-semibold">Organized Family Edition</span>
         </div>
@@ -191,13 +204,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={handleSelectHome}
                   aria-current={activeTab === defaultPrimaryTab ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === defaultPrimaryTab
                       ? 'bg-[#0f4c3a] text-white shadow-xs'
                       : 'text-stone-700 hover:text-stone-950 hover:bg-stone-100'
                   }`}
                 >
-                  {christmasEventMode ? (
+                  {isCatalogPrimary ? (
                     <>
                       <Gift className="w-4 h-4 shrink-0" />
                       <span>Wishlists</span>
@@ -211,8 +224,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 <Link
+                  href="/christmas-exhibit"
+                  className="inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors text-[#0f4c3a] bg-emerald-50/80 hover:bg-emerald-100/90 border border-emerald-200/80"
+                >
+                  <Award className="w-4 h-4 text-[#0f4c3a] shrink-0" />
+                  <span>2026 Exhibit</span>
+                </Link>
+
+                <Link
                   href="/about"
-                  className="inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
+                  className="inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
                 >
                   <Info className="w-4 h-4 text-[#0f4c3a] shrink-0" />
                   <span>About</span>
@@ -220,7 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 <Link
                   href="/rules"
-                  className="inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
+                  className="inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors text-stone-700 hover:text-stone-950 hover:bg-stone-100"
                 >
                   <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Rulebook</span>
@@ -230,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={handleSelectOrganizer}
                   aria-current={activeTab === 'organizer' ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 min-h-[40px] rounded-xl text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === 'organizer'
                       ? 'bg-stone-900 text-white shadow-xs'
                       : 'text-stone-600 hover:text-stone-950 hover:bg-stone-100'
@@ -241,8 +262,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               </nav>
 
-              {/* Signed-In Participant Indicator (shown only when a participant is selected) */}
-              {currentParticipant && (
+              {/* Signed-In Participant Indicator (hidden in read-only archive mode) */}
+              {!archiveMode && currentParticipant && (
                 <div className="flex items-center gap-2 pl-2.5 border-l border-stone-200 text-xs shrink-0">
                   <div className="text-right leading-tight">
                     <span className="font-semibold text-stone-800 block max-w-[110px] truncate">
@@ -275,7 +296,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={handleSelectHome}
                   className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-[#0f4c3a] text-white text-xs font-bold whitespace-nowrap shadow-2xs cursor-pointer"
                 >
-                  {christmasEventMode ? (
+                  {isCatalogPrimary ? (
                     <>
                       <Gift className="w-3.5 h-3.5 shrink-0" />
                       <span>Wishlists</span>
@@ -315,7 +336,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="md:hidden border-t border-[#e5ded3] bg-white shadow-lg"
           >
             <div className="max-w-7xl mx-auto px-3 py-3 space-y-1.5">
-              {!christmasEventMode && (
+              {!isCatalogPrimary && (
                 <button
                   type="button"
                   onClick={handleSelectHome}
@@ -368,6 +389,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {approvedCount}
                 </span>
               </button>
+
+              <Link
+                href="/christmas-exhibit"
+                onClick={closeMenu}
+                className="w-full flex items-center gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-[#0f4c3a] bg-emerald-50/80 hover:bg-emerald-100/80 border border-emerald-200/80 transition-colors"
+              >
+                <Award className="w-4 h-4 text-[#0f4c3a] shrink-0" />
+                <span>Christmas 2026 Exhibit</span>
+              </Link>
 
               <div className="my-1 border-t border-stone-100" />
 

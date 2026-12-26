@@ -299,15 +299,22 @@ export default function AboutPage() {
             {/* Quick Navigation Actions */}
             <div className="flex items-center gap-2 shrink-0">
               <Link
+                href="/christmas-exhibit"
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#0f4c3a] hover:text-white bg-emerald-50 hover:bg-[#0f4c3a] px-3 py-2 rounded-xl border border-emerald-200 transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>2026 Exhibit</span>
+              </Link>
+              <Link
                 href="/rules"
-                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors whitespace-nowrap"
+                className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5 text-amber-600" />
                 <span>Rulebook</span>
               </Link>
               <Link
                 href="/updates"
-                className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors whitespace-nowrap"
+                className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-stone-200 transition-colors whitespace-nowrap"
               >
                 <History className="w-3.5 h-3.5 text-[#0f4c3a]" />
                 <span>Updates</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import Link from 'next/link';
 import {
   Search,
   Filter,
@@ -18,6 +19,8 @@ import {
   FileDown,
   Printer,
   Loader2,
+  Award,
+  ArrowRight,
 } from 'lucide-react';
 import { Participant, FamilyGroup, WishlistItem } from '../types';
 import { GiftCard } from './GiftCard';
@@ -30,6 +33,8 @@ import { CatalogListView } from './CatalogListView';
 import { CatalogTableView } from './CatalogTableView';
 import { getDeadlineRemaining, DeadlineRemaining } from '../lib/constants/deadline';
 import {
+  ARCHIVE_MODE_MESSAGE,
+  ARCHIVE_MODE_TITLE,
   CHRISTMAS_EVENT_MODE_MESSAGE,
   CHRISTMAS_EVENT_MODE_TITLE,
   CHRISTMAS_EVENT_REOPEN_LABEL,
@@ -52,6 +57,7 @@ interface FamilyCatalogProps {
   groups: FamilyGroup[];
   currentParticipant?: Participant | null;
   editingClosed?: boolean;
+  archiveMode?: boolean;
   christmasEventMode?: boolean;
   onSwitchParticipant?: () => void;
   onOpenSubmitWishlist: (participant?: Participant, acknowledgment?: 'self' | 'behalf') => void;
@@ -68,6 +74,7 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
   groups,
   currentParticipant,
   editingClosed = false,
+  archiveMode = false,
   christmasEventMode = false,
   onSwitchParticipant,
   onOpenSubmitWishlist,
@@ -401,41 +408,74 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
         <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
       </div>
 
-      {/* Persistent Family-Friendly Warning & Public PDF Download Strip */}
+      {/* Persistent Archive / Warning & Public PDF Download Strip */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
-        {/* Persistent Wishlist Changes Warning (Subtle Amber/Gold — Serious yet Family-Friendly) */}
-        <div
-          role="note"
-          data-testid="catalog-wishlist-changes-warning"
-          className="lg:col-span-5 rounded-2xl bg-amber-50/90 border border-amber-300/80 p-4 shadow-2xs flex items-start gap-3 text-amber-950"
-        >
-          <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+        {/* Archive Notice (when 2026 event concluded) or Wishlist Changes Warning */}
+        {archiveMode ? (
+          <div
+            role="note"
+            data-testid="catalog-archive-banner"
+            className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-[#FFFDF9] to-emerald-50/60 border border-emerald-200/90 p-4 shadow-2xs flex flex-col justify-between gap-3 text-stone-800"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-100 border border-emerald-300/80 text-[#0f4c3a] flex items-center justify-center shrink-0 mt-0.5">
+                <Award className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h2 className="text-sm font-extrabold text-stone-900 leading-snug">
+                  {ARCHIVE_MODE_TITLE}
+                </h2>
+                <p className="text-xs sm:text-[13px] text-stone-700 leading-relaxed">
+                  {ARCHIVE_MODE_MESSAGE}
+                </p>
+              </div>
+            </div>
+            <div>
+              <Link
+                href="/christmas-exhibit"
+                data-testid="catalog-to-exhibit-link"
+                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white font-bold text-xs transition-colors shadow-xs inline-flex items-center justify-center gap-2"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>View Christmas 2026 Exhibit</span>
+                <ArrowRight className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+              </Link>
+            </div>
           </div>
-          <div className="space-y-1 min-w-0">
-            <h2 className="text-sm font-extrabold text-amber-950 leading-snug">
-              {editingClosed
-                ? christmasEventMode
-                  ? CHRISTMAS_EVENT_MODE_TITLE
-                  : WISHLIST_EDITING_CLOSED_TITLE
-                : 'Important: Wishlist Changes'}
-            </h2>
-            {editingClosed ? (
-              <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
-                {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
-              </p>
-            ) : (
-              <>
+        ) : (
+          <div
+            role="note"
+            data-testid="catalog-wishlist-changes-warning"
+            className="lg:col-span-5 rounded-2xl bg-amber-50/90 border border-amber-300/80 p-4 shadow-2xs flex items-start gap-3 text-amber-950"
+          >
+            <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+              <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h2 className="text-sm font-extrabold text-amber-950 leading-snug">
+                {editingClosed
+                  ? christmasEventMode
+                    ? CHRISTMAS_EVENT_MODE_TITLE
+                    : WISHLIST_EDITING_CLOSED_TITLE
+                  : 'Important: Wishlist Changes'}
+              </h2>
+              {editingClosed ? (
                 <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
-                  Wishlists may still be edited, but <strong className="font-bold text-amber-950">some gifts may have already been purchased</strong>. Please check before changing your wishlist — if you need to make changes, please inform the person responsible for your gift first.
+                  {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
                 </p>
-                <p className="text-[11px] font-semibold text-amber-800">
-                  {WISHLIST_EDITING_CLOSING_SOON_NOTICE}
-                </p>
-              </>
-            )}
+              ) : (
+                <>
+                  <p className="text-xs sm:text-[13px] text-amber-900 leading-relaxed">
+                    Wishlists may still be edited, but <strong className="font-bold text-amber-950">some gifts may have already been purchased</strong>. Please check before changing your wishlist — if you need to make changes, please inform the person responsible for your gift first.
+                  </p>
+                  <p className="text-[11px] font-semibold text-amber-800">
+                    {WISHLIST_EDITING_CLOSING_SOON_NOTICE}
+                  </p>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Public Wishlist PDF Download Options Card */}
         <div
@@ -808,7 +848,9 @@ export const FamilyCatalog: React.FC<FamilyCatalogProps> = ({
                 {editingClosed ? (
                   <div className="pt-3 border-t border-stone-100 text-center">
                     <p className="text-[11px] font-medium text-stone-500">
-                      {christmasEventMode
+                      {archiveMode
+                        ? 'Monito Monita 2026 is now a read-only archive.'
+                        : christmasEventMode
                         ? `Submissions reopen ${CHRISTMAS_EVENT_REOPEN_LABEL}.`
                         : 'Wishlist submissions are currently closed.'}
                     </p>

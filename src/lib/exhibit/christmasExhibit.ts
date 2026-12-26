@@ -1,0 +1,203 @@
+export type ExhibitGrantedKey =
+  | 'granted'
+  | 'partially_granted'
+  | 'in_progress'
+  | 'pending'
+  | 'not_granted'
+  | 'not_applicable';
+
+/**
+ * Strictly public-safe projection for a single participant in the Monito Monita 2026
+ * Christmas Exhibit.
+ *
+ * Security & privacy invariants:
+ * - Contains ONLY display fields required for the completed 2026 exhibit.
+ * - NEVER contains internal record IDs, family group names/codes, organizer notes,
+ *   private comments, drafts, emails, admin timestamps, or audit history entries.
+ */
+export interface PublicChristmasExhibitEntry {
+  recipientName: string;
+  pickedByName: string;
+  hasRecordedPicker: boolean;
+  giftGrantedKey: ExhibitGrantedKey;
+  giftGrantedLabel: string;
+  excessPaymentLabel: 'Paid';
+}
+
+export interface PublicChristmasExhibitData {
+  generatedAtFormatted: string;
+  dateStamp: string;
+  totalParticipants: number;
+  grantedCount: number;
+  recordedPickerCount: number;
+  entries: PublicChristmasExhibitEntry[];
+  dataSource: 'supabase' | 'fallback';
+}
+
+export interface RawExhibitGroupOrderRow {
+  id: string;
+  code: string;
+}
+
+export interface RawExhibitParticipantRow {
+  id: string;
+  name: string;
+  family_group_id: string;
+  display_order: number;
+}
+
+/**
+ * Minimal database column projection from `public.christmas_gift_tracking`.
+ * Intentionally excludes `notes`, `created_at`, `updated_at`, and `id`.
+ */
+export interface RawExhibitTrackingRow {
+  recipient_id: string;
+  picker_id: string | null;
+  fulfillment_status: string | null;
+  organizer_outcome: string | null;
+}
+
+export function formatExhibitManilaTimestamp(date: Date = new Date()): {
+  formatted: string;
+  dateStamp: string;
+} {
+  const formatted =
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date) + ' PHT';
+
+  const dateStamp = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+
+  return { formatted, dateStamp };
+}
+
+/**
+ * Derives a clear, unambiguous public "Gift Granted" status from the authoritative
+ * tracker columns (`organizer_outcome` primary, `fulfillment_status` secondary when outcome is pending).
+ * Never invents a Granted status if the database has not recorded fulfillment or granting.
+ */
+export function resolveExhibitGrantedStatus(
+  rawOutcome: string | null | undefined,
+  rawFulfillment: string | null | undefined
+): { key: ExhibitGrantedKey; label: string } {
+  const outcome = typeof rawOutcome === 'string' ? rawOutcome.trim() : 'pending';
+  const fulfillment = typeof rawFulfillment === 'string' ? rawFulfillment.trim() : 'not_started';
+
+  switch (outcome) {
+    case 'granted':
+      return { key: 'granted', label: 'Granted' };
+    case 'partially_granted':
+      return { key: 'partially_granted', label: 'Partially Granted' };
+    case 'rejected':
+      return { key: 'not_granted', label: 'Not Granted' };
+    case 'needs_followup':
+      return { key: 'pending', label: 'Pending Follow-up' };
+    case 'not_applicable':
+      return { key: 'not_applicable', label: 'Not Applicable' };
+    case 'pending':
+    default:
+      if (fulfillment === 'fulfilled_received') {
+        return { key: 'granted', label: 'Granted' };
+      }
+      if (fulfillment === 'will_arrive_soon') {
+        return { key: 'in_progress', label: 'Arriving Soon' };
+      }
+      if (fulfillment === 'unable_to_fulfill' || fulfillment === 'cancelled') {
+        return { key: 'not_granted', label: 'Not Granted' };
+      }
+      return { key: 'pending', label: 'Pending' };
+  }
+}
+
+/**
+ * Pure projection transforming minimal DB rows into the strictly public exhibit payload.
+ * Strips all IDs, family group identifiers, and administrative metadata.
+ */
+export function projectPublicChristmasExhibit(params: {
+  groups: readonly RawExhibitGroupOrderRow[];
+  participants: readonly RawExhibitParticipantRow[];
+  trackingRows: readonly RawExhibitTrackingRow[];
+  dataSource: 'supabase' | 'fallback';
+  now?: Date;
+}): PublicChristmasExhibitData {
+  const { formatted, dateStamp } = formatExhibitManilaTimestamp(params.now);
+
+  const groupCodeById = new Map<string, string>();
+  for (const g of params.groups) {
+    groupCodeById.set(g.id, g.code);
+  }
+
+  // Canonical roster order (matches the official 31-member roster without exposing group names)
+  const sortedParticipants = [...params.participants].sort((a, b) => {
+    const codeA = groupCodeById.get(a.family_group_id) || a.family_group_id;
+    const codeB = groupCodeById.get(b.family_group_id) || b.family_group_id;
+    const codeCmp = codeA.localeCompare(codeB);
+    if (codeCmp !== 0) return codeCmp;
+    if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+    return a.name.localeCompare(b.name);
+  });
+
+  const nameByParticipantId = new Map<string, string>();
+  for (const p of sortedParticipants) {
+    nameByParticipantId.set(p.id, p.name);
+  }
+
+  const trackingByRecipientId = new Map<string, RawExhibitTrackingRow>();
+  for (const row of params.trackingRows) {
+    trackingByRecipientId.set(row.recipient_id, row);
+  }
+
+  let grantedCount = 0;
+  let recordedPickerCount = 0;
+
+  const entries: PublicChristmasExhibitEntry[] = sortedParticipants.map((participant) => {
+    const tracking = trackingByRecipientId.get(participant.id);
+    const resolvedPickerName =
+      tracking?.picker_id && nameByParticipantId.has(tracking.picker_id)
+        ? nameByParticipantId.get(tracking.picker_id)!
+        : null;
+
+    const hasRecordedPicker = Boolean(resolvedPickerName);
+    if (hasRecordedPicker) {
+      recordedPickerCount += 1;
+    }
+
+    const grantedStatus = resolveExhibitGrantedStatus(
+      tracking?.organizer_outcome,
+      tracking?.fulfillment_status
+    );
+    if (grantedStatus.key === 'granted') {
+      grantedCount += 1;
+    }
+
+    return {
+      recipientName: participant.name,
+      pickedByName: resolvedPickerName ?? 'Not Recorded',
+      hasRecordedPicker,
+      giftGrantedKey: grantedStatus.key,
+      giftGrantedLabel: grantedStatus.label,
+      excessPaymentLabel: 'Paid',
+    };
+  });
+
+  return {
+    generatedAtFormatted: formatted,
+    dateStamp,
+    totalParticipants: entries.length,
+    grantedCount,
+    recordedPickerCount,
+    entries,
+    dataSource: params.dataSource,
+  };
+}

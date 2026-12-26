@@ -453,6 +453,7 @@ export async function saveChristmasTrackingRecordAction(
     }
 
     revalidatePath('/organizer/christmas-tracker');
+    revalidatePath('/christmas-exhibit');
 
     return {
       success: true,

@@ -41,6 +41,8 @@ import {
 } from '../lib/activity/familyActivity';
 import { FamilyActivityFeed } from './FamilyActivityFeed';
 import {
+  ARCHIVE_MODE_MESSAGE,
+  ARCHIVE_MODE_TITLE,
   CHRISTMAS_EVENT_MODE_MESSAGE,
   CHRISTMAS_EVENT_MODE_TITLE,
   WISHLIST_EDITING_CLOSED_MESSAGE,
@@ -52,6 +54,7 @@ interface HomeClientProps {
   initialGroups: FamilyGroup[];
   initialActivityEvents?: FamilyActivityEvent[];
   editingClosed?: boolean;
+  archiveMode?: boolean;
   christmasEventMode?: boolean;
   dataSource: CatalogDataSource;
   errorMessage?: string;
@@ -62,14 +65,16 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   initialGroups,
   initialActivityEvents,
   editingClosed = false,
+  archiveMode = false,
   christmasEventMode = false,
   dataSource,
   errorMessage,
 }) => {
-  // During temporary Christmas Event Mode (Dec 24–25), open directly on the public Family Wishlist Catalog.
-  // Automatically restores the two-card homepage on Dec 26, 2026 at 12:00 AM PHT.
+  const isCatalogPrimary = archiveMode || christmasEventMode;
+
+  // In permanent 2026 Archive Mode (or Christmas Event Mode), open directly on the public Family Wishlist Catalog.
   const [activeTab, setActiveTab] = useState<MainViewTab>(
-    christmasEventMode ? 'catalog' : 'home'
+    isCatalogPrimary ? 'catalog' : 'home'
   );
   const [participants, setParticipants] = useState<Participant[]>(initialParticipants);
   const [groups] = useState<FamilyGroup[]>(initialGroups);
@@ -89,7 +94,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   // Feature 3: Active editor acknowledgment tracked per participant
   const [activeAcknowledgment, setActiveAcknowledgment] = useState<Record<string, 'self' | 'behalf'>>({});
 
-  // Draft Resume Prompt (reassuring banner when returning to an unfinished draft on this browser)
+  // Draft Resume Prompt (disabled in read-only archive mode)
   const [resumableDraft, setResumableDraft] = useState<{
     participant: Participant;
     draft: WishlistDraftRecord;
@@ -121,8 +126,9 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const hasHandledInitialRouteRef = useRef<boolean>(false);
 
   // Restore selected participant from URL query param (?participant=) or sessionStorage on mount,
-  // and handle navigation intents such as ?tab=submit (or legacy ?participant=choose) from /rules.
+  // and handle navigation intents such as ?tab=submit (blocked in archive / closed mode).
   useEffect(() => {
+    if (archiveMode) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
@@ -152,7 +158,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           window.history.replaceState({}, '', url.toString());
 
           if (editingClosed) {
-            setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+            setActiveTab(isCatalogPrimary ? 'catalog' : 'submit');
           } else {
             setActiveTab('submit');
             if (found) {
@@ -168,7 +174,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [participants, editingClosed, christmasEventMode]);
+  }, [participants, editingClosed, archiveMode, isCatalogPrimary]);
 
   // Always scroll to top when changing tabs and clear edit authorization whenever leaving the form
   // so every subsequent edit attempt must pass through the edit warning & identity gate again.
@@ -180,19 +186,20 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     if (tab !== 'submit') {
       setIsAuthorizedToEdit(false);
     }
-    if (christmasEventMode && tab === 'home') {
+    if (isCatalogPrimary && tab === 'home') {
       setActiveTab('catalog');
       return;
     }
     if (editingClosed && tab === 'submit') {
-      setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+      setActiveTab(isCatalogPrimary ? 'catalog' : 'submit');
       return;
     }
     setActiveTab(tab);
   };
 
-  // Detect any unfinished local draft so returning participants can immediately resume where they left off
+  // Detect any unfinished local draft only when editing is open (disabled in read-only archive mode)
   useEffect(() => {
+    if (editingClosed || archiveMode) return;
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
@@ -202,12 +209,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [participants, activeTab]);
+  }, [participants, activeTab, editingClosed, archiveMode]);
 
   const handleSaveAndFinishLater = (participantName: string, syncedToServer: boolean) => {
     setDraftSavedNotice({ participantName, syncedToServer });
     setDismissedResumePrompt(false);
-    setActiveTab('home');
+    setActiveTab(isCatalogPrimary ? 'catalog' : 'home');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -215,7 +222,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const handleOpenSubmitCard = () => {
     setIsAuthorizedToEdit(false);
     setSubmissionSuccessNotification(null);
-    setActiveTab(editingClosed && christmasEventMode ? 'catalog' : 'submit');
+    setActiveTab(editingClosed && isCatalogPrimary ? 'catalog' : 'submit');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -233,7 +240,7 @@ export const HomeClient: React.FC<HomeClientProps> = ({
   const handleOpenSubmitWishlist = (p?: Participant, acknowledgment?: 'self' | 'behalf') => {
     if (editingClosed) {
       setIsAuthorizedToEdit(false);
-      setActiveTab(christmasEventMode ? 'catalog' : 'submit');
+      setActiveTab(isCatalogPrimary ? 'catalog' : 'submit');
       return;
     }
     if (p) {
@@ -485,11 +492,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
       <Navbar
         activeTab={activeTab}
         setActiveTab={handleNavigateTab}
-        currentParticipant={currentParticipant}
+        currentParticipant={archiveMode ? null : currentParticipant}
         onLogout={handleSwitchParticipant}
         onOpenSubmitCard={handleOpenSubmitCard}
         approvedCount={sharedCount}
         editingClosed={editingClosed}
+        archiveMode={archiveMode}
         christmasEventMode={christmasEventMode}
       />
 
@@ -801,8 +809,8 @@ export const HomeClient: React.FC<HomeClientProps> = ({
         )}
 
         {activeTab === 'catalog' && (
-          <div className="space-y-4">
-            {!christmasEventMode && (
+          <div className="space-y-6">
+            {!isCatalogPrimary && (
               <div>
                 <button
                   type="button"
@@ -817,14 +825,23 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             <FamilyCatalog
               participants={participants}
               groups={groups}
-              currentParticipant={currentParticipant}
+              currentParticipant={archiveMode ? null : currentParticipant}
               editingClosed={editingClosed}
+              archiveMode={archiveMode}
               christmasEventMode={christmasEventMode}
               onSwitchParticipant={handleSwitchParticipant}
               onOpenSubmitWishlist={handleOpenSubmitWishlist}
               submissionSuccessNotification={submissionSuccessNotification}
               onDismissNotification={() => setSubmissionSuccessNotification(null)}
             />
+            {archiveMode && (
+              <div className="max-w-4xl mx-auto">
+                <FamilyActivityFeed
+                  initialEvents={recentFamilyActivity}
+                  enableLivePolling={false}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -833,10 +850,18 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             {editingClosed ? (
               <div className="max-w-lg mx-auto my-6 sm:my-10 bg-white rounded-2xl sm:rounded-3xl border border-amber-200 p-6 sm:p-8 shadow-sm text-center space-y-4">
                 <h1 className="text-xl sm:text-2xl font-black text-stone-900">
-                  {christmasEventMode ? CHRISTMAS_EVENT_MODE_TITLE : WISHLIST_EDITING_CLOSED_TITLE}
+                  {archiveMode
+                    ? ARCHIVE_MODE_TITLE
+                    : christmasEventMode
+                    ? CHRISTMAS_EVENT_MODE_TITLE
+                    : WISHLIST_EDITING_CLOSED_TITLE}
                 </h1>
                 <p className="text-sm text-stone-600 leading-relaxed">
-                  {christmasEventMode ? CHRISTMAS_EVENT_MODE_MESSAGE : WISHLIST_EDITING_CLOSED_MESSAGE}
+                  {archiveMode
+                    ? ARCHIVE_MODE_MESSAGE
+                    : christmasEventMode
+                    ? CHRISTMAS_EVENT_MODE_MESSAGE
+                    : WISHLIST_EDITING_CLOSED_MESSAGE}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                   <button
@@ -846,7 +871,15 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                   >
                     View Wishlists
                   </button>
-                  {!christmasEventMode && (
+                  {archiveMode && (
+                    <Link
+                      href="/christmas-exhibit"
+                      className="min-h-[42px] px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#0f4c3a] text-sm font-bold transition-colors inline-flex items-center"
+                    >
+                      View Christmas 2026 Exhibit
+                    </Link>
+                  )}
+                  {!isCatalogPrimary && (
                     <button
                       type="button"
                       onClick={() => handleNavigateTab('home')}
@@ -886,11 +919,11 @@ export const HomeClient: React.FC<HomeClientProps> = ({
             <div>
               <button
                 type="button"
-                onClick={() => handleNavigateTab(christmasEventMode ? 'catalog' : 'home')}
+                onClick={() => handleNavigateTab(isCatalogPrimary ? 'catalog' : 'home')}
                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-stone-600 hover:text-stone-900 bg-white hover:bg-stone-100 px-3 py-2 rounded-xl border border-[#e5ded3] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>{christmasEventMode ? 'Back to Wishlists' : 'Back to Home'}</span>
+                <span>{isCatalogPrimary ? 'Back to Wishlists' : 'Back to Home'}</span>
               </button>
             </div>
             <OrganizerDashboard

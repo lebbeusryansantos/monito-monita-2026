@@ -23,6 +23,7 @@ export default async function Home() {
       initialGroups={groups}
       initialActivityEvents={activityResult.events}
       editingClosed={editingState.isClosed}
+      archiveMode={editingState.isArchiveMode}
       christmasEventMode={editingState.isChristmasEventMode}
       dataSource={dataSource}
       errorMessage={errorMessage}
