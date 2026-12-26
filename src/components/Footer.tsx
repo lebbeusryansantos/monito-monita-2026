@@ -2,8 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Award, BookOpen, History, Info } from 'lucide-react';
+import { ArrowUpRight, Award, BookOpen, ClipboardList, History, Info } from 'lucide-react';
 import { FestiveDivider, ParolStarIcon } from './FestiveDecor';
+import { POST_CHRISTMAS_EVALUATION_URL } from '../lib/constants/links';
 
 export const Footer: React.FC = () => {
   return (
@@ -52,13 +53,16 @@ export const Footer: React.FC = () => {
             <Award className="w-3.5 h-3.5 shrink-0" />
             <span>Christmas 2026 Exhibit</span>
           </Link>
-          <Link
-            href="/about"
+          <a
+            href={POST_CHRISTMAS_EVALUATION_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF6EE] hover:bg-emerald-50 border border-[#e5d9c5] hover:border-emerald-300 transition-colors"
           >
-            <Info className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
-            <span>About</span>
-          </Link>
+            <ClipboardList className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>Post-Christmas Evaluation</span>
+            <ArrowUpRight className="w-3 h-3 text-stone-400 shrink-0" />
+          </a>
           <Link
             href="/rules"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF6EE] hover:bg-emerald-50 border border-[#e5d9c5] hover:border-emerald-300 transition-colors"
@@ -72,6 +76,13 @@ export const Footer: React.FC = () => {
           >
             <History className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
             <span>Updates &amp; Change History</span>
+          </Link>
+          <Link
+            href="/about"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-stone-700 hover:text-[#0f4c3a] bg-[#FAF6EE] hover:bg-emerald-50 border border-[#e5d9c5] hover:border-emerald-300 transition-colors"
+          >
+            <Info className="w-3.5 h-3.5 text-[#0f4c3a] shrink-0" />
+            <span>About</span>
           </Link>
         </nav>
 

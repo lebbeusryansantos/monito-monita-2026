@@ -6,11 +6,17 @@ import {
   FileEdit,
   ArrowRight,
   ArrowLeft,
+  ArrowUpRight,
+  Award,
+  ClipboardList,
+  History,
+  Info,
   X,
   CheckCircle2,
   Gift,
   BookOpen,
 } from 'lucide-react';
+import { POST_CHRISTMAS_EVALUATION_URL } from '../lib/constants/links';
 import {
   ParolStarIcon,
   PineCornerSprig,
@@ -148,7 +154,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           setCurrentParticipant(found);
         }
 
-        if (isSubmitIntent && !hasHandledInitialRouteRef.current) {
+        if (tabParam === 'catalog' && !hasHandledInitialRouteRef.current) {
+          hasHandledInitialRouteRef.current = true;
+          url.searchParams.delete('tab');
+          window.history.replaceState({}, '', url.toString());
+          setActiveTab('catalog');
+        } else if (isSubmitIntent && !hasHandledInitialRouteRef.current) {
           hasHandledInitialRouteRef.current = true;
           // Clear transient trigger parameters so refreshes/tab switches do not re-trigger
           url.searchParams.delete('tab');
@@ -642,12 +653,12 @@ export const HomeClient: React.FC<HomeClientProps> = ({
           )}
 
         {/* ===================================================================== */}
-        {/* WARM FILIPINO FAMILY CHRISTMAS TWO-CARD HOMEPAGE                      */}
+        {/* WARM FILIPINO FAMILY CHRISTMAS THREE-CARD MAIN MENU HOMEPAGE          */}
         {/* ===================================================================== */}
         {activeTab === 'home' && (
           <section
             aria-label="Monito Monita 2026 Homepage"
-            className="relative max-w-4xl mx-auto py-3 sm:py-8 space-y-6 sm:space-y-8"
+            className="relative max-w-5xl mx-auto py-3 sm:py-8 space-y-6 sm:space-y-8"
           >
             {/* Warm Festive Invitation Frame for the Welcoming Header */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-[#FFFDF8] via-[#FDF9F0] to-[#FAF4E8] border border-[#e6dac6] px-5 py-7 sm:px-10 sm:py-9 shadow-xs">
@@ -676,109 +687,260 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 <FestiveDivider className="py-0.5" />
 
                 <p className="text-sm sm:text-base text-stone-700 max-w-xl mx-auto leading-relaxed">
-                  Welcome, family! Choose an option below to add or update your gift wish, or browse everyone&apos;s wishlists as we get ready for Christmas Day.
+                  Welcome, family! Submit or update your gift wish, browse everyone&apos;s wishlists and printable PDFs, or revisit our Christmas 2026 Exhibit.
                 </p>
               </div>
             </div>
 
-            {/* Two Prominent Clickable Rectangular Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-              {/* Card 1: Submit / Edit Wishlist */}
-              <button
-                type="button"
-                onClick={handleOpenSubmitCard}
-                className="group relative overflow-hidden w-full text-left bg-[#FFFDF9] hover:bg-[#FFF9F5] active:bg-[#FDF2EE] rounded-2xl sm:rounded-3xl border-2 border-[#e6dac6] hover:border-[#991b1b]/80 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[224px] sm:min-h-[260px] select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#991b1b] focus-visible:ring-offset-2"
-              >
-                {/* Warm Burgundy & Gold Festive Ribbon Bar */}
-                <div
-                  aria-hidden="true"
-                  className="h-1.5 w-full bg-gradient-to-r from-[#8b1e24] via-[#b91c1c] to-[#d97706]"
-                />
+            {/* MAIN MENU: Three Balanced Primary Destinations */}
+            <div className="space-y-3" aria-labelledby="main-menu-heading">
+              <div className="flex items-center justify-between px-1">
+                <h2
+                  id="main-menu-heading"
+                  className="text-xs font-extrabold uppercase tracking-wider text-stone-500"
+                >
+                  Main Menu
+                </h2>
+              </div>
 
-                {/* Subtle Background Gift Illustration */}
-                <CardCornerOrnament
-                  variant="gift"
-                  className="pointer-events-none absolute -bottom-3 -right-3 w-28 h-28 text-[#991b1b]/[0.07] group-hover:text-[#991b1b]/[0.11] transition-colors"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {/* Card 1: Submit / Edit Wishlist */}
+                <button
+                  type="button"
+                  onClick={handleOpenSubmitCard}
+                  data-testid="home-card-submit"
+                  className="group relative overflow-hidden w-full text-left bg-[#FFFDF9] hover:bg-[#FFF9F5] active:bg-[#FDF2EE] rounded-2xl sm:rounded-3xl border-2 border-[#e6dac6] hover:border-[#991b1b]/80 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[224px] sm:min-h-[260px] select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#991b1b] focus-visible:ring-offset-2"
+                >
+                  {/* Warm Burgundy & Gold Festive Ribbon Bar */}
+                  <div
+                    aria-hidden="true"
+                    className="h-1.5 w-full bg-gradient-to-r from-[#8b1e24] via-[#b91c1c] to-[#d97706]"
+                  />
 
-                <div className="relative p-6 sm:p-8 flex-1 flex flex-col justify-between gap-6">
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#991b1b] to-[#74161a] text-white flex items-center justify-center shadow-sm ring-4 ring-amber-100/70 shrink-0">
-                        <FileEdit className="w-6 h-6 sm:w-7 sm:h-7 text-amber-200" />
+                  {/* Subtle Background Gift Illustration */}
+                  <CardCornerOrnament
+                    variant="gift"
+                    className="pointer-events-none absolute -bottom-3 -right-3 w-28 h-28 text-[#991b1b]/[0.07] group-hover:text-[#991b1b]/[0.11] transition-colors"
+                  />
+
+                  <div className="relative p-6 flex-1 flex flex-col justify-between gap-6">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-gradient-to-br from-[#991b1b] to-[#74161a] text-white flex items-center justify-center shadow-sm ring-4 ring-amber-100/70 shrink-0">
+                          <FileEdit className="w-6 h-6 text-amber-200" />
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50/90 text-[#8b1e24] border border-rose-200/80 text-[11px] font-semibold whitespace-nowrap">
+                          <ParolStarIcon className="w-3 h-3 text-amber-600 shrink-0" />
+                          <span>For participants</span>
+                        </span>
                       </div>
-                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50/90 text-[#8b1e24] border border-rose-200/80 text-xs font-semibold whitespace-nowrap">
-                        <ParolStarIcon className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>For participants</span>
+
+                      <div className="space-y-2">
+                        <h3 className="text-xl font-extrabold tracking-tight text-stone-900 group-hover:text-[#8b1e24] transition-colors">
+                          Submit / Edit Wishlist
+                        </h3>
+                        <p className="text-sm text-stone-600 leading-relaxed">
+                          Add your 2026 gift wish, save drafts, or update your existing wishlist anytime by selecting your name.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#991b1b] group-hover:bg-[#7f1d1d] text-white text-sm font-bold shadow-xs transition-colors">
+                        <span>Choose your name</span>
+                        <ArrowRight className="w-4 h-4 text-amber-200 shrink-0 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
-
-                    <div className="space-y-2">
-                      <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-stone-900 group-hover:text-[#8b1e24] transition-colors">
-                        Submit / Edit Wishlist
-                      </h2>
-                      <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-                        Add your 2026 gift wish or update your existing wishlist anytime by selecting your name.
-                      </p>
-                    </div>
                   </div>
+                </button>
 
-                  <div className="pt-1">
-                    <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#991b1b] group-hover:bg-[#7f1d1d] text-white text-sm sm:text-base font-bold shadow-xs transition-colors">
-                      <span>Choose your name</span>
-                      <ArrowRight className="w-4 h-4 text-amber-200 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                </div>
-              </button>
+                {/* Card 2: View Wishlists */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('catalog')}
+                  data-testid="home-card-catalog"
+                  className="group relative overflow-hidden w-full text-left bg-[#FFFDF9] hover:bg-[#F5FBF8] active:bg-[#EBF6F0] rounded-2xl sm:rounded-3xl border-2 border-[#e6dac6] hover:border-[#0f4c3a]/80 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[224px] sm:min-h-[260px] select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
+                >
+                  {/* Warm Evergreen & Gold Festive Ribbon Bar */}
+                  <div
+                    aria-hidden="true"
+                    className="h-1.5 w-full bg-gradient-to-r from-[#0f4c3a] via-[#15634c] to-[#d97706]"
+                  />
 
-              {/* Card 2: View Wishlists */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('catalog')}
-                className="group relative overflow-hidden w-full text-left bg-[#FFFDF9] hover:bg-[#F5FBF8] active:bg-[#EBF6F0] rounded-2xl sm:rounded-3xl border-2 border-[#e6dac6] hover:border-[#0f4c3a]/80 shadow-sm hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between min-h-[224px] sm:min-h-[260px] select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0f4c3a] focus-visible:ring-offset-2"
-              >
-                {/* Warm Evergreen & Gold Festive Ribbon Bar */}
-                <div
-                  aria-hidden="true"
-                  className="h-1.5 w-full bg-gradient-to-r from-[#0f4c3a] via-[#15634c] to-[#d97706]"
-                />
+                  {/* Subtle Background Christmas Ornament Illustration */}
+                  <CardCornerOrnament
+                    variant="ornament"
+                    className="pointer-events-none absolute -bottom-3 -right-3 w-28 h-28 text-[#0f4c3a]/[0.07] group-hover:text-[#0f4c3a]/[0.11] transition-colors"
+                  />
 
-                {/* Subtle Background Christmas Ornament Illustration */}
-                <CardCornerOrnament
-                  variant="ornament"
-                  className="pointer-events-none absolute -bottom-3 -right-3 w-28 h-28 text-[#0f4c3a]/[0.07] group-hover:text-[#0f4c3a]/[0.11] transition-colors"
-                />
-
-                <div className="relative p-6 sm:p-8 flex-1 flex flex-col justify-between gap-6">
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#0f4c3a] to-[#0a3528] text-white flex items-center justify-center shadow-sm ring-4 ring-amber-100/70 shrink-0">
-                        <Gift className="w-6 h-6 sm:w-7 sm:h-7 text-amber-200" />
+                  <div className="relative p-6 flex-1 flex flex-col justify-between gap-6">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-gradient-to-br from-[#0f4c3a] to-[#0a3528] text-white flex items-center justify-center shadow-sm ring-4 ring-amber-100/70 shrink-0">
+                          <Gift className="w-6 h-6 text-amber-200" />
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-[#0f4c3a] border border-emerald-200/90 text-[11px] font-bold whitespace-nowrap tabular-nums">
+                          <span>{sharedCount} of {participants.length} submitted</span>
+                        </span>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#0f4c3a] border border-emerald-200/90 text-xs font-bold whitespace-nowrap tabular-nums">
-                        <span>{sharedCount} of {participants.length} submitted</span>
+
+                      <div className="space-y-2">
+                        <h3 className="text-xl font-extrabold tracking-tight text-stone-900 group-hover:text-[#0f4c3a] transition-colors">
+                          View Wishlists
+                        </h3>
+                        <p className="text-sm text-stone-600 leading-relaxed">
+                          Browse the family gift catalog, search and filter wishlists, and download standard or one-page PDFs.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0f4c3a] group-hover:bg-[#092f24] text-white text-sm font-bold shadow-xs transition-colors">
+                        <span>Open family catalog</span>
+                        <ArrowRight className="w-4 h-4 text-amber-200 shrink-0 transition-transform group-hover:translate-x-0.5" />
                       </span>
                     </div>
+                  </div>
+                </button>
 
-                    <div className="space-y-2">
-                      <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-stone-900 group-hover:text-[#0f4c3a] transition-colors">
-                        View Wishlists
-                      </h2>
-                      <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-                        Browse everyone&apos;s gift wishes, helpful details, prices, and submission updates.
-                      </p>
+                {/* Card 3: Christmas 2026 Exhibit (NEW Primary Destination) */}
+                <Link
+                  href="/christmas-exhibit"
+                  data-testid="home-card-exhibit"
+                  className="md:col-span-2 lg:col-span-1 group relative overflow-hidden w-full text-left bg-[#FFFDF9] hover:bg-[#FFFBF2] active:bg-[#FAF2DE] rounded-2xl sm:rounded-3xl border-2 border-[#e6dac6] hover:border-amber-600/80 shadow-sm hover:shadow-lg transition-all flex flex-col justify-between min-h-[224px] sm:min-h-[260px] select-none touch-manipulation [-webkit-tap-highlight-color:transparent] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
+                >
+                  {/* Warm Gold & Evergreen Festive Ribbon Bar */}
+                  <div
+                    aria-hidden="true"
+                    className="h-1.5 w-full bg-gradient-to-r from-[#b45309] via-[#d97706] to-[#0f4c3a]"
+                  />
+
+                  {/* Subtle Background Ornament Illustration */}
+                  <CardCornerOrnament
+                    variant="ornament"
+                    className="pointer-events-none absolute -bottom-3 -right-3 w-28 h-28 text-amber-700/[0.08] group-hover:text-amber-700/[0.13] transition-colors"
+                  />
+
+                  <div className="relative p-6 flex-1 flex flex-col justify-between gap-6">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-gradient-to-br from-[#b45309] to-[#92400e] text-white flex items-center justify-center shadow-sm ring-4 ring-amber-100/80 shrink-0">
+                          <Award className="w-6 h-6 text-amber-100" />
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200/90 text-[11px] font-bold whitespace-nowrap">
+                          <ParolStarIcon className="w-3 h-3 text-amber-600 shrink-0" />
+                          <span>2026 Results</span>
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        <h3 className="text-xl font-extrabold tracking-tight text-stone-900 group-hover:text-amber-900 transition-colors">
+                          Christmas 2026 Exhibit
+                        </h3>
+                        <p className="text-sm text-stone-600 leading-relaxed">
+                          View who picked each gift, completed gift exchange results, and the one-page printable exhibit.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#b45309] group-hover:bg-[#92400e] text-white text-sm font-bold shadow-xs transition-colors">
+                        <span>Open 2026 exhibit</span>
+                        <ArrowRight className="w-4 h-4 text-amber-100 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                      </span>
                     </div>
                   </div>
+                </Link>
+              </div>
+            </div>
 
-                  <div className="pt-1">
-                    <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0f4c3a] group-hover:bg-[#092f24] text-white text-sm sm:text-base font-bold shadow-xs transition-colors">
-                      <span>Open family catalog</span>
-                      <ArrowRight className="w-4 h-4 text-amber-200 shrink-0 transition-transform group-hover:translate-x-0.5" />
-                    </span>
+            {/* ADDITIONAL RESOURCES */}
+            <div className="space-y-3" aria-labelledby="additional-resources-heading">
+              <div className="flex items-center justify-between px-1">
+                <h2
+                  id="additional-resources-heading"
+                  className="text-xs font-extrabold uppercase tracking-wider text-stone-500"
+                >
+                  Additional Resources
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <a
+                  href={POST_CHRISTMAS_EVALUATION_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="resource-post-christmas-evaluation"
+                  className="group rounded-2xl bg-[#FFFDF9] hover:bg-amber-50/70 border border-[#e6dac6] hover:border-amber-300 p-4 shadow-2xs transition-colors flex items-start gap-3"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-4 h-4" />
                   </div>
-                </div>
-              </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1 font-extrabold text-sm text-stone-900 group-hover:text-[#0f4c3a] transition-colors">
+                      <span className="truncate">Post-Christmas Evaluation</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-stone-400 group-hover:text-[#0f4c3a] shrink-0" />
+                    </div>
+                    <p className="text-xs text-stone-600 mt-0.5 leading-snug">
+                      Share your family feedback on this year&apos;s exchange.
+                    </p>
+                  </div>
+                </a>
+
+                <Link
+                  href="/rules"
+                  data-testid="resource-rules"
+                  className="group rounded-2xl bg-[#FFFDF9] hover:bg-emerald-50/50 border border-[#e6dac6] hover:border-emerald-300 p-4 shadow-2xs transition-colors flex items-start gap-3"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[#0f4c3a] flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="font-extrabold text-sm text-stone-900 group-hover:text-[#0f4c3a] transition-colors block">
+                      Rules
+                    </span>
+                    <p className="text-xs text-stone-600 mt-0.5 leading-snug">
+                      Official ₱500 budget guidelines and gift exchange rules.
+                    </p>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/updates"
+                  data-testid="resource-updates"
+                  className="group rounded-2xl bg-[#FFFDF9] hover:bg-emerald-50/50 border border-[#e6dac6] hover:border-emerald-300 p-4 shadow-2xs transition-colors flex items-start gap-3"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[#0f4c3a] flex items-center justify-center shrink-0">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="font-extrabold text-sm text-stone-900 group-hover:text-[#0f4c3a] transition-colors block">
+                      Updates
+                    </span>
+                    <p className="text-xs text-stone-600 mt-0.5 leading-snug">
+                      Website milestones and public change history.
+                    </p>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/about"
+                  data-testid="resource-about"
+                  className="group rounded-2xl bg-[#FFFDF9] hover:bg-emerald-50/50 border border-[#e6dac6] hover:border-emerald-300 p-4 shadow-2xs transition-colors flex items-start gap-3"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200/80 text-[#991b1b] flex items-center justify-center shrink-0">
+                    <Info className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="font-extrabold text-sm text-stone-900 group-hover:text-[#0f4c3a] transition-colors block">
+                      About
+                    </span>
+                    <p className="text-xs text-stone-600 mt-0.5 leading-snug">
+                      The story behind Monito Monita 2026.
+                    </p>
+                  </div>
+                </Link>
+              </div>
             </div>
 
             {/* Warm, Minimal Key Info Strip */}
@@ -791,13 +953,9 @@ export const HomeClient: React.FC<HomeClientProps> = ({
                 Revelation Day: <strong className="text-stone-800">December 25, 2026</strong>
               </span>
               <span className="text-amber-500/80" aria-hidden="true">✦</span>
-              <Link
-                href="/rules"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#0f4c3a] hover:text-[#092f24] hover:underline underline-offset-2"
-              >
-                <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Read the Rulebook</span>
-              </Link>
+              <span>
+                <strong className="text-stone-800">Physical Draw</strong> Preserved
+              </span>
             </div>
 
             {/* Quiet, Live Family Activity Feed (latest 5 public submissions/edits only) */}

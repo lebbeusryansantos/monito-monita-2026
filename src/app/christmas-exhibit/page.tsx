@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import {
   ArrowLeft,
+  ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Gift,
   History,
@@ -21,6 +23,7 @@ import {
 import { Footer } from '../../components/Footer';
 import { BackToTopButton } from '../../components/BackToTopButton';
 import { ChristmasExhibitPdfButton } from '../../components/ChristmasExhibitPdfButton';
+import { POST_CHRISTMAS_EVALUATION_URL } from '../../lib/constants/links';
 import { loadPublicChristmasExhibitData } from '../../lib/exhibit/christmasExhibitServer';
 import type { ExhibitGrantedKey } from '../../lib/exhibit/christmasExhibit';
 
@@ -29,7 +32,7 @@ export const instant = false;
 export const metadata: Metadata = {
   title: 'Christmas 2026 Exhibit | Monito Monita 2026',
   description:
-    "Monito Monita 2026 — The Gifts, The People, The Memories. A public read-only exhibit documenting our family's completed 2026 Christmas gift exchange.",
+    "Monito Monita 2026 — The Gifts, The People, The Memories. A look back at our family's Christmas gift exchange in 2026.",
 };
 
 function getGrantedBadgeStyle(key: ExhibitGrantedKey): string {
@@ -72,11 +75,11 @@ export default async function ChristmasExhibitPage() {
           <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">
             <strong>Monito Monita 2026</strong> • <strong>Christmas 2026 Exhibit</strong> •{' '}
-            Read-Only Family Archive
+            Family Gift Exchange Results
           </span>
         </div>
         <div className="hidden sm:flex items-center gap-3 text-emerald-100 text-xs shrink-0">
-          <span>Completed Gift Exchange Record</span>
+          <span>Physical Draw Preserved</span>
           <span>•</span>
           <span className="text-amber-300 font-semibold">Pamilya Edition</span>
         </div>
@@ -132,8 +135,8 @@ export default async function ChristmasExhibitPage() {
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-2.5 sm:px-3 py-2 rounded-xl border border-stone-200 transition-colors whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">2026 Wishlists</span>
-                <span className="sm:hidden">Wishlists</span>
+                <span className="hidden sm:inline">Back to Main Menu</span>
+                <span className="sm:hidden">Main Menu</span>
               </Link>
             </div>
           </div>
@@ -155,7 +158,7 @@ export default async function ChristmasExhibitPage() {
           <div className="relative z-10 space-y-4 max-w-2xl">
             <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 text-xs font-semibold px-3.5 py-1.5 rounded-full border border-amber-300/30">
               <ParolStarIcon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Christmas 2026 Public Exhibit · Read-Only Archive</span>
+              <span>Christmas 2026 Exhibit · Family Gift Exchange</span>
             </div>
 
             <div className="space-y-1.5">
@@ -356,21 +359,31 @@ export default async function ChristmasExhibitPage() {
           </div>
         </section>
 
-        {/* Closing Archive Note & Secondary PDF Download */}
+        {/* Closing Keepsake Note, PDF Download & Evaluation */}
         <section className="rounded-2xl bg-[#FFFDF9] border border-[#e6dac6] p-5 sm:p-7 text-center space-y-4 shadow-2xs">
           <FestiveDivider />
           <p className="text-xs sm:text-sm text-stone-700 max-w-xl mx-auto leading-relaxed">
-            Thank you to everyone who took part in Monito Monita 2026. This public exhibit preserves
-            our completed Christmas gift exchange as a family keepsake.
+            Thank you to everyone who took part in Monito Monita 2026. This exhibit brings together
+            our family&apos;s 2026 gift exchange results as a shared keepsake.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-1">
             <ChristmasExhibitPdfButton variant="card" />
+            <a
+              href={POST_CHRISTMAS_EVALUATION_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs sm:text-sm font-bold shadow-2xs transition-colors"
+            >
+              <ClipboardList className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Post-Christmas Evaluation</span>
+              <ArrowUpRight className="w-4 h-4 text-amber-700 shrink-0" />
+            </a>
             <Link
-              href="/"
+              href="/?tab=catalog"
               className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-stone-50 text-stone-800 border border-[#dfd5c5] text-xs sm:text-sm font-bold shadow-2xs transition-colors"
             >
               <Gift className="w-4 h-4 text-[#0f4c3a] shrink-0" />
-              <span>Browse 2026 Wishlists</span>
+              <span>View Wishlists</span>
             </Link>
           </div>
         </section>
@@ -381,7 +394,7 @@ export default async function ChristmasExhibitPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to 2026 Wishlists</span>
+            <span>Back to Main Menu</span>
           </Link>
           <BackToTopButton variant="inline" />
         </div>

@@ -12,12 +12,15 @@ import {
   History,
   Info,
   Award,
+  ClipboardList,
+  ArrowUpRight,
   FileEdit,
   Menu,
   X,
 } from 'lucide-react';
 import { Participant } from '../types';
 import { SUBMISSION_DEADLINE_MONTH_DAY } from '../lib/constants/deadline';
+import { POST_CHRISTMAS_EVALUATION_URL } from '../lib/constants/links';
 
 export type MainViewTab = 'home' | 'catalog' | 'submit' | 'organizer';
 
@@ -400,6 +403,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               </Link>
 
               <div className="my-1 border-t border-stone-100" />
+
+              <a
+                href={POST_CHRISTMAS_EVALUATION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={closeMenu}
+                className="w-full flex items-center justify-between gap-2.5 px-3.5 py-3 min-h-[44px] rounded-xl text-sm font-semibold text-stone-800 hover:bg-[#FAF7F2] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <ClipboardList className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Post-Christmas Evaluation</span>
+                </span>
+                <ArrowUpRight className="w-4 h-4 text-stone-400 shrink-0" />
+              </a>
 
               <Link
                 href="/about"

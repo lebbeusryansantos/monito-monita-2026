@@ -1,23 +1,25 @@
 /**
- * Monito Monita 2026 — Permanent Read-Only Public Archive & Editing Closure Configuration
+ * Monito Monita 2026 — Central Wishlist Editing Closure & Christmas Event Mode Configuration
  *
- * The 2026 family Christmas gift exchange has concluded.
- * Monito Monita 2026 now operates permanently as a read-only public archive and exhibit:
- * - All participant-facing wishlist submissions, edits, image uploads, edit acknowledgments,
- *   and draft reads/saves/deletions are permanently rejected server-side.
- * - All existing 2026 wishlists, images, PDFs, public pages, and the Christmas 2026 Exhibit
- *   remain publicly viewable as a permanent family record.
- * - Authorized organizer authentication and private organizer tools remain intact.
+ * Temporary Christmas Event Mode (December 24–25, 2026):
+ * - Active Window: 2026-12-24T00:00:00+08:00 through 2026-12-25T23:59:59.999+08:00
+ * - Automatic Reopening: 2026-12-26T00:00:00+08:00 (December 26, 2026, 12:00 AM Asia/Manila)
+ *
+ * From December 26, 2026 onward:
+ * - Normal wishlist submission, editing, draft autosave/recovery, image uploads, and the
+ *   main menu homepage are OPEN and fully available, preserving the complete application experience.
+ * - Older pre-Christmas overrides (`WISHLIST_EDITING_CLOSED=true` or pre-Dec-26
+ *   `WISHLIST_EDITING_CLOSE_AT`) cannot accidentally keep editing locked after Dec 26 12:00 AM PHT.
  */
 
 export const CHRISTMAS_EVENT_MODE_START_ISO = '2026-12-24T00:00:00+08:00';
 export const CHRISTMAS_EVENT_MODE_END_ISO = '2026-12-26T00:00:00+08:00';
 export const CHRISTMAS_EVENT_REOPEN_LABEL = 'December 26, 2026, 12:00 AM PHT';
 
-export const ARCHIVE_MODE_TITLE = 'Monito Monita 2026 — Public Christmas Archive (Read-Only)';
+export const ARCHIVE_MODE_TITLE = 'Wishlist Editing Has Closed';
 
 export const ARCHIVE_MODE_MESSAGE =
-  'Our 2026 family Christmas gift exchange has concluded. Wishlist submissions, edits, and drafts are permanently closed, while all 2026 wishlists, printable PDFs, and the Christmas 2026 Exhibit remain open to browse.';
+  'Wishlist editing has closed for Monito Monita 2026. You can still browse all wishlists, download the PDFs, and view the Christmas 2026 Exhibit.';
 
 export const CHRISTMAS_EVENT_MODE_TITLE =
   'Merry Christmas! Wishlist Editing Is Temporarily Closed';
@@ -25,14 +27,15 @@ export const CHRISTMAS_EVENT_MODE_TITLE =
 export const CHRISTMAS_EVENT_MODE_MESSAGE =
   'Wishlist submissions and editing are temporarily closed for our Christmas gift exchange (December 24–25, 2026). All family wishlists and the Complete Wishlist PDF remain available to view, and normal editing will automatically reopen on December 26, 2026 at 12:00 AM PHT.';
 
-export const WISHLIST_EDITING_CLOSED_TITLE = ARCHIVE_MODE_TITLE;
+export const WISHLIST_EDITING_CLOSED_TITLE = 'Wishlist Editing Has Closed';
 
-export const WISHLIST_EDITING_CLOSED_MESSAGE = ARCHIVE_MODE_MESSAGE;
+export const WISHLIST_EDITING_CLOSED_MESSAGE =
+  'Wishlist editing has now closed for Monito Monita 2026 so family members can shop with confidence. You can still browse all wishlists and download the complete PDF list.';
 
 export const WISHLIST_EDITING_CLOSING_SOON_NOTICE =
-  'Monito Monita 2026 is now preserved as a read-only public archive.';
+  'Editing access will also be closing soon.';
 
-export type WishlistEditingMode = 'archive' | 'open' | 'christmas_event' | 'manual_closed';
+export type WishlistEditingMode = 'open' | 'christmas_event' | 'manual_closed' | 'archive';
 
 export interface WishlistEditingState {
   isClosed: boolean;
@@ -50,35 +53,110 @@ export interface EditingClosureEnv {
   WISHLIST_EDITING_REOPEN_AT?: string;
 }
 
+const CHRISTMAS_START_MS = Date.parse(CHRISTMAS_EVENT_MODE_START_ISO);
+const CHRISTMAS_END_MS = Date.parse(CHRISTMAS_EVENT_MODE_END_ISO);
+
 /**
- * Returns false now that Monito Monita 2026 has transitioned permanently into Archive Mode.
+ * Returns true strictly during the scheduled Christmas Event Mode window:
+ * [2026-12-24T00:00:00+08:00, 2026-12-26T00:00:00+08:00).
  */
-export function isChristmasEventModeActive(_now?: Date): boolean {
-  void _now;
-  return false;
+export function isChristmasEventModeActive(now: Date = new Date()): boolean {
+  const nowMs = now.getTime();
+  return nowMs >= CHRISTMAS_START_MS && nowMs < CHRISTMAS_END_MS;
 }
 
 /**
  * Resolves the authoritative server-side wishlist editing state.
  *
- * Monito Monita 2026 is permanently in read-only Archive Mode:
- * every participant-facing mutation (submit, edit, upload, acknowledge, draft read/write/delete)
- * is rejected server-side regardless of client state, URL params, or environment variables.
+ * Precedence rules:
+ * 1. During [Dec 24 12:00 AM PHT, Dec 26 12:00 AM PHT): Temporary Christmas Event Mode is ACTIVE.
+ * 2. At or after Dec 26, 2026 12:00 AM PHT:
+ *    - Wishlist submission, editing, draft saving, and recovery are OPEN by default.
+ *    - Legacy `WISHLIST_EDITING_CLOSED=true` or pre-Dec-26 `WISHLIST_EDITING_CLOSE_AT` env vars
+ *      are ignored so an older pre-Christmas override can never lock the application.
+ *    - Only an explicitly scheduled post-Dec-26 `WISHLIST_EDITING_CLOSE_AT` (>= Dec 26 12:00 AM PHT)
+ *      (and before any `WISHLIST_EDITING_REOPEN_AT`) can close editing again in the future.
+ * 3. Before Dec 24, 2026 12:00 AM PHT:
+ *    - Honors explicit `WISHLIST_EDITING_CLOSED` or `WISHLIST_EDITING_CLOSE_AT` (unless past reopen).
  */
 export function getWishlistEditingState(
-  _now?: Date,
-  _env?: Record<string, string | undefined>
+  now: Date = new Date(),
+  env: Record<string, string | undefined> = process.env
 ): WishlistEditingState {
-  void _now;
-  void _env;
+  const nowMs = now.getTime();
+
+  // 1. Scheduled Temporary Christmas Event Mode (Dec 24–25, 2026 PHT; auto-reopens Dec 26 12:00 AM PHT)
+  if (nowMs >= CHRISTMAS_START_MS && nowMs < CHRISTMAS_END_MS) {
+    return {
+      isClosed: true,
+      isArchiveMode: false,
+      isChristmasEventMode: true,
+      mode: 'christmas_event',
+      reopensAtIso: CHRISTMAS_EVENT_MODE_END_ISO,
+      title: CHRISTMAS_EVENT_MODE_TITLE,
+      message: CHRISTMAS_EVENT_MODE_MESSAGE,
+    };
+  }
+
+  const reopenAtRaw = (env.WISHLIST_EDITING_REOPEN_AT || '').trim();
+  const reopenAtMs = reopenAtRaw ? Date.parse(reopenAtRaw) : Number.NaN;
+  const hasValidReopen = !Number.isNaN(reopenAtMs);
+  const isBeforeReopen = !hasValidReopen || nowMs < reopenAtMs;
+
+  const closeAtRaw = (env.WISHLIST_EDITING_CLOSE_AT || '').trim();
+  const closeAtMs = closeAtRaw ? Date.parse(closeAtRaw) : Number.NaN;
+  const hasValidCloseAt = !Number.isNaN(closeAtMs);
+
+  // 2. Post-Christmas (at or after Dec 26, 2026 12:00 AM PHT):
+  // Open by default so the full application experience remains live.
+  if (nowMs >= CHRISTMAS_END_MS) {
+    if (hasValidCloseAt && closeAtMs >= CHRISTMAS_END_MS && nowMs >= closeAtMs && isBeforeReopen) {
+      return {
+        isClosed: true,
+        isArchiveMode: false,
+        isChristmasEventMode: false,
+        mode: 'manual_closed',
+        reopensAtIso: hasValidReopen ? reopenAtRaw : null,
+        title: WISHLIST_EDITING_CLOSED_TITLE,
+        message: WISHLIST_EDITING_CLOSED_MESSAGE,
+      };
+    }
+
+    return {
+      isClosed: false,
+      isArchiveMode: false,
+      isChristmasEventMode: false,
+      mode: 'open',
+      reopensAtIso: null,
+      title: '',
+      message: '',
+    };
+  }
+
+  // 3. Pre-Christmas (< Dec 24, 2026 12:00 AM PHT)
+  const flag = (env.WISHLIST_EDITING_CLOSED || '').trim().toLowerCase();
+  const flagClosed = flag === 'true' || flag === '1' || flag === 'yes';
+
+  if ((flagClosed || (hasValidCloseAt && nowMs >= closeAtMs)) && isBeforeReopen) {
+    return {
+      isClosed: true,
+      isArchiveMode: false,
+      isChristmasEventMode: false,
+      mode: 'manual_closed',
+      reopensAtIso: hasValidReopen ? reopenAtRaw : null,
+      title: WISHLIST_EDITING_CLOSED_TITLE,
+      message: WISHLIST_EDITING_CLOSED_MESSAGE,
+    };
+  }
+
   return {
-    isClosed: true,
-    isArchiveMode: true,
+    isClosed: false,
+    isArchiveMode: false,
     isChristmasEventMode: false,
-    mode: 'archive',
+    mode: 'open',
     reopensAtIso: null,
-    title: ARCHIVE_MODE_TITLE,
-    message: ARCHIVE_MODE_MESSAGE,
+    title: '',
+    message: '',
   };
 }
 

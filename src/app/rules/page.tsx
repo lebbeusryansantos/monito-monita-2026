@@ -677,20 +677,27 @@ export default function RulesPage() {
         <BackToTopButton variant="section" className="!pt-2 !pb-2" />
 
         {/* Bottom Navigation Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2 pb-6">
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2 pb-6">
           <Link
             href="/"
             className="w-full sm:w-auto px-6 py-3 bg-[#0f4c3a] hover:bg-[#0a3528] text-white text-xs sm:text-sm font-bold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-center"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Back to Family Catalog</span>
+            <span>Back to Main Menu</span>
+          </Link>
+          <Link
+            href="/?tab=submit"
+            className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-stone-50 text-stone-800 text-xs sm:text-sm font-bold rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center"
+          >
+            <Gift className="w-4 h-4 text-[#991b1b]" />
+            <span>Submit or Edit My Wishlist</span>
           </Link>
           <Link
             href="/christmas-exhibit"
-            className="w-full sm:w-auto px-6 py-3 bg-white hover:bg-stone-50 text-stone-800 text-xs sm:text-sm font-bold rounded-xl transition-all border border-stone-300 shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center"
+            className="w-full sm:w-auto px-6 py-3 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs sm:text-sm font-bold rounded-xl transition-all border border-amber-300 shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center"
           >
-            <Sparkles className="w-4 h-4 text-[#0f4c3a]" />
-            <span>View Christmas 2026 Exhibit</span>
+            <Sparkles className="w-4 h-4 text-amber-700" />
+            <span>Christmas 2026 Exhibit</span>
           </Link>
         </div>
       </main>
